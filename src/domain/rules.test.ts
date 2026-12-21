@@ -493,13 +493,48 @@ describe('getStartOptions with off-grid bookings', () => {
   })
 })
 
-describe('invariant: every free slot can be picked in the time pickers', () => {
-  type Scenario = {
-    name: string
-    date: string
-    bookings: Booking[]
-    now: Date
-    editingId?: string
+describe('invariant: the agenda and the time pickers agree', () => {
+  type Day = { date: string; bookings: Booking[]; now: Date; editingId?: string }
+  type Scenario = Day & { name: string }
+
+  /** Every free slot's start is an available start, and its longest end an available end. */
+  const expectFreeSlotsPickable = ({ date, bookings, now, editingId }: Day, label = '') => {
+    const startOptions = getStartOptions({ date, bookings, now, editingId })
+    for (const slot of getFreeSlots({ date, bookings, now })) {
+      expect(
+        startOptions.find((option) => option.value === slot.start),
+        `${label} start ${slot.start}`,
+      ).toEqual({ value: slot.start, available: true })
+
+      const longestEnd = minutesToTime(
+        Math.min(timeToMinutes(slot.end), timeToMinutes(slot.start) + MAX_DURATION_MINUTES),
+      )
+      const endOptions = getEndOptions({ date, start: slot.start, bookings, editingId })
+      expect(
+        endOptions.find((option) => option.value === longestEnd),
+        `${label} end ${longestEnd} for start ${slot.start}`,
+      ).toEqual({ value: longestEnd, available: true })
+    }
+  }
+
+  /** The reverse: every range the pickers allow lies inside one free slot. */
+  const expectPickableRangesFree = ({ date, bookings, now }: Day, label = '') => {
+    const slots = getFreeSlots({ date, bookings, now })
+    const inSlot = (start: string, end: string) =>
+      slots.some(
+        (slot) =>
+          timeToMinutes(slot.start) <= timeToMinutes(start) &&
+          timeToMinutes(end) <= timeToMinutes(slot.end),
+      )
+
+    const starts = valuesWhere(getStartOptions({ date, bookings, now }), true)
+    for (const start of starts) {
+      const ends = valuesWhere(getEndOptions({ date, start, bookings }), true)
+      expect(ends.length, `${label} ends for ${start}`).toBeGreaterThan(0)
+      for (const end of ends) {
+        expect(inSlot(start, end), `${label} ${start}–${end} is not in a free slot`).toBe(true)
+      }
+    }
   }
 
   const scenarios: Scenario[] = [
@@ -535,7 +570,21 @@ describe('invariant: every free slot can be picked in the time pickers', () => {
       now: at(10, 30),
     },
     {
-      name: 'edit mode: the edited booking is free for itself',
+      // Regression: the agenda rounded now up to 14:45 and hid the bookable 14:40–15:12.
+      name: 'today, an off-grid booking ends between now and the next grid time',
+      date: TODAY,
+      bookings: [booking('a', '13:00', '14:40'), booking('b', '15:12', '17:16')],
+      now: at(14, 36),
+    },
+  ]
+
+  it.each(scenarios)('every free slot can be picked: $name', (scenario) => {
+    expect(getFreeSlots(scenario).length).toBeGreaterThan(0)
+    expectFreeSlotsPickable(scenario)
+  })
+
+  it('every free slot can be picked in edit mode (the edited booking is free for itself)', () => {
+    expectFreeSlotsPickable({
       date: TOMORROW,
       bookings: [
         booking('a', '10:00', '10:50', TOMORROW),
@@ -543,28 +592,43 @@ describe('invariant: every free slot can be picked in the time pickers', () => {
       ],
       now: EARLY,
       editingId: 'b',
-    },
-  ]
+    })
+  })
 
-  it.each(scenarios)('$name', ({ date, bookings, now, editingId }) => {
-    const slots = getFreeSlots({ date, bookings, now })
-    expect(slots.length).toBeGreaterThan(0)
+  it.each(scenarios)('every pickable range is in a free slot: $name', (scenario) => {
+    expectPickableRangesFree(scenario)
+  })
 
-    const startOptions = getStartOptions({ date, bookings, now, editingId })
-    for (const slot of slots) {
-      expect(
-        startOptions.find((option) => option.value === slot.start),
-        `start ${slot.start}`,
-      ).toEqual({ value: slot.start, available: true })
+  it('holds in both directions for random days with off-grid bookings', () => {
+    // Small seeded PRNG (mulberry32), so a failure is reproducible.
+    let seed = 20261221
+    const random = () => {
+      seed = (seed + 0x6d2b79f5) | 0
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+    }
+    const randomInt = (min: number, max: number) => min + Math.floor(random() * (max - min + 1))
 
-      const longestEnd = minutesToTime(
-        Math.min(timeToMinutes(slot.end), timeToMinutes(slot.start) + MAX_DURATION_MINUTES),
-      )
-      const endOptions = getEndOptions({ date, start: slot.start, bookings, editingId })
-      expect(
-        endOptions.find((option) => option.value === longestEnd),
-        `end ${longestEnd} for start ${slot.start}`,
-      ).toEqual({ value: longestEnd, available: true })
+    for (let run = 0; run < 300; run++) {
+      const date = random() < 0.7 ? TODAY : TOMORROW
+      const now = at(randomInt(8, 18), randomInt(0, 59), randomInt(0, 59))
+      const bookings: Booking[] = []
+      let cursor = 9 * 60 + randomInt(0, 60)
+      while (cursor + 30 <= 18 * 60) {
+        const end = Math.min(cursor + randomInt(30, 120), 18 * 60)
+        bookings.push(
+          booking(`b${bookings.length}`, minutesToTime(cursor), minutesToTime(end), date),
+        )
+        cursor = end + randomInt(0, 90)
+      }
+
+      const day = { date, bookings, now }
+      const label = `run ${run}: ${date} now ${now.toTimeString().slice(0, 8)} ${bookings
+        .map((b) => `${b.start}–${b.end}`)
+        .join(', ')} |`
+      expectFreeSlotsPickable(day, label)
+      expectPickableRangesFree(day, label)
     }
   })
 })
@@ -601,6 +665,17 @@ describe('getFreeSlots', () => {
     expect(getFreeSlots({ date: TODAY, bookings: [], now: at(10, 7) })).toEqual([
       { start: '10:15', end: '18:00' },
     ])
+  })
+
+  it('starts today at an off-grid booking end that has not passed yet', () => {
+    const bookings = [booking('a', '13:00', '14:40'), booking('b', '15:12', '17:16')]
+    expect(getFreeSlots({ date: TODAY, bookings, now: at(14, 36) })).toEqual([
+      { start: '14:40', end: '15:12' },
+      { start: '17:16', end: '18:00' },
+    ])
+    expect(
+      getFreeSlots({ date: TODAY, bookings: [booking('a', '15:00', '16:12')], now: at(16, 5) }),
+    ).toEqual([{ start: '16:12', end: '18:00' }])
   })
 
   it('skips the rest of an ongoing booking today', () => {

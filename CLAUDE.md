@@ -53,9 +53,10 @@ Before reporting a step as done, run `npm run check`.
 src/
   domain/              pure TS business rules: no React, no fetch, no Date.now()
     types.ts           Booking, BookingInput, validation result types
-    constants.ts       WORK_START, WORK_END, MIN/MAX_DURATION, SLOT_STEP_MINUTES, TITLE_MAX_LENGTH
+    constants.ts       WORKDAY_START/END_MINUTES, MIN/MAX_DURATION_MINUTES, SLOT_STEP_MINUTES, TITLE_MAX_LENGTH
     time.ts            HH:mm <-> minutes, local date keys
     rules.ts           validateBooking, findConflict, time options, free gaps, getBookingPermissions
+    guards.ts          isBooking / isRecord: shape and format checks for outside data
   api/                 network layer: no React
     http.ts            fetch wrapper -> typed ApiError
     bookingsApi.ts     getBookings, createBooking, updateBooking, deleteBooking
@@ -75,14 +76,16 @@ src/
 
 Tests are co-located: `rules.test.ts` next to `rules.ts`, `BookingForm.test.tsx` next to `BookingForm.tsx`.
 
-## Layering rules (oxlint enforces them via `no-restricted-imports`)
+## Layering rules (oxlint enforces the import rules via `no-restricted-imports`)
 
-- Dependencies flow one way: `components -> hooks -> api -> http`. Components never call `fetch` or `api/` directly; they go through hooks.
-- `domain/` and `api/` import no React, TanStack Query, `features/` or `mocks/`.
-- `features/` never imports `mocks/` or `msw`. **Only `app/` may import `mocks/`**: it starts the worker and lazily renders `DemoControls` when `?demo=true`.
+- Dependencies flow one way: `components -> hooks -> api -> http`. Components (`features/**/components/`) never call `fetch` or import runtime code from `api/`; they go through hooks. `import type` from `api/` (e.g. `ApiError`) is allowed.
+- `domain/` and `api/` import no React, TanStack Query, `features/` or `mocks/`; `domain/` doesn't import `api/` either.
+- `features/` never imports `mocks/` or `msw`. **Only `app/` may import `mocks/`**: it starts the worker and lazily renders `DemoControls` when `?demo=true`. Tests (`*.test.ts(x)`, `src/test/`) are exempt and use `mocks/node`.
 - `domain/` is the single source of business rules. The UI and the mock server both use it, and the server still validates every request on its own.
-- **localStorage exists only inside `mocks/`.** Tests use the in-memory store, reset between tests.
-- Switching to a real API: set `VITE_API_MOCKING=disabled` and `VITE_API_BASE_URL`. Nothing in `features/` changes.
+- **localStorage exists only inside `mocks/`.** Tests use the in-memory store, reset after every test by `src/test/setup.ts`.
+- The localStorage store reads on every operation (no cache), so two open tabs share data and produce real 409s.
+- Data from outside the app (responses, storage) is checked with `domain/guards.ts` before use (types **and** formats: valid date key, `HH:mm` times, non-empty id), so time helpers never throw on it; `request()` returns `unknown` on purpose.
+- Switching to a real API: set `VITE_API_MOCKING=disabled` and `VITE_API_BASE_URL`. Nothing in `features/` changes, and the mock code drops out of the bundle.
 
 ## API contract
 
@@ -112,7 +115,14 @@ Error body for every non-2xx status:
 | 409    | `CONFLICT`   | Overlaps another booking (`details.conflictingBooking`)   |
 | 500    | `INTERNAL`   | Unexpected error                                          |
 
-`http.ts` turns every non-2xx response (and network failures) into an `ApiError { status, code, message, details }`. The UI branches on `code`, never on message text.
+- A request that breaks a rule and also overlaps gets **400**. 409 means "valid, but the time is taken", so it only comes back when overlap is the only problem.
+- 400 bodies carry `details.issues` (domain `ValidationIssue[]`); `message` is the first issue's message.
+- `PATCH` body: `{ start?, end?, title? }`. Leaving `title` out keeps it, and `title: ''` clears it. A different `date` → 400 (bookings can't move between dates).
+- Titles are trimmed by the server; a blank title is dropped.
+
+`http.ts` turns every non-2xx response into an `ApiError { status, code, message, details }`. A failed connection (including one that drops while the body is read) becomes `status: 0, code: 'NETWORK'`, and a 2xx with a malformed body becomes `INTERNAL`. Cancellation (`AbortSignal`) is rethrown as is, not as an ApiError. The UI branches on `code`, never on message text.
+
+Demo (`mocks/demo/`): with `simulateConflict` on, the next **valid** create/edit acts as if another user had just booked the first **free part** of the requested time that is itself a valid booking (every business rule holds, e.g. ≥ 30 min). The normal overlap check then returns the 409, and bookings never overlap. Invalid requests get their usual 400/409 and leave the switch on; so does a request with no valid free part (e.g. shrinking a booking, or extending it by 15 min). It switches itself off after firing.
 
 ## Business rules (domain/)
 
@@ -121,7 +131,7 @@ Error body for every non-2xx status:
 3. Duration ≥ 30 min.
 4. Duration ≤ 2 h.
 5. No overlap: `aStart < bEnd && bStart < aEnd`. **Touching is allowed** (10:00–11:00 + 11:00–12:00).
-6. No past time. For today, start ≥ now, rounded up to the step. Past dates are read-only.
+6. No past time. For today, start ≥ now (exact, not rounded). Past dates are read-only. The start picker offers grid times and booking ends that haven't passed, so today's first grid option is now rounded up to the step.
 7. When editing, the booking's own `id` is excluded from the conflict check.
 8. The server may return 409 even when the UI thought the slot was free. That's expected, not a bug.
 
@@ -144,7 +154,10 @@ Permissions (`getBookingPermissions(booking, now)`, the only place this policy l
 
 - **Server data never changes form values.** A refetch only changes how options are displayed.
 - The time options are the step grid ∪ the edges of free gaps (booking ends for starts; booking starts and start + 30 min / + 2 h for ends) ∪ {current value}, each with an `available` flag. Unavailable options are disabled **except the current selection**, which stays visible, is labelled as taken, and shows a field error. Submit stays blocked until the user changes it.
-- **Agenda/picker invariant (tested):** every free slot from `getFreeSlots` can be picked, i.e. its start is an available start option and its end (capped at start + 2 h) is an available end option. Off-grid bookings must never create gaps the pickers can't express.
+- **Agenda/picker invariant (tested both ways, plus a seeded randomized test):** the agenda shows exactly the time the form can book.
+  - Every free slot from `getFreeSlots` can be picked: its start is an available start option and its end (capped at start + 2 h) is an available end option.
+  - Every range the pickers allow lies inside one free slot. Today, a gap starts at its own start (09:00 or a booking end, possibly off-grid) if that hasn't passed, otherwise at now rounded up to the step.
+  - Off-grid bookings must never create gaps the pickers can't express, or hide time the pickers allow.
 - 409: show an inline alert, invalidate `['bookings', date]`, keep every field value, and highlight the conflicting booking.
 - 404 on edit: tell the user the booking no longer exists, then refetch. 404 on delete: treat it as success, then refetch.
 - While a mutation is pending, the submit button is disabled and its label shows progress (no double submits).

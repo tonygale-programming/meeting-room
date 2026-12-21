@@ -205,7 +205,7 @@ type OptionsContext = {
 // Candidates are the step grid plus the edges of every free gap. Without the edges, an off-grid
 // booking (from another client, or created before a step change) leaves gaps that the agenda
 // shows as free but that no picker option can express, e.g. 10:10–10:40 with a 15-minute grid.
-// Invariant (tested): every free slot's start and end are available options.
+// Invariant (tested): the agenda's free slots and the pickers' available options match.
 
 /**
  * Starts from 09:00 to the latest start that fits the minimum duration:
@@ -318,8 +318,10 @@ function withSelected(times: TimeOfDay[], selected: TimeOfDay | undefined): Time
 
 /**
  * Bookable gaps between bookings on `date`, at least the minimum duration long.
- * For today, gaps start no earlier than now, rounded up to the grid.
- * Past and invalid dates have none.
+ * Each gap starts at the earliest start the start picker offers in it (invariant, tested in both
+ * directions: the agenda shows exactly the time the form can book). Today, that is the gap's own
+ * start (09:00 or a booking end, possibly off the grid) if it hasn't passed, otherwise now
+ * rounded up to the grid. Past and invalid dates have none.
  */
 export function getFreeSlots({
   date,
@@ -329,24 +331,26 @@ export function getFreeSlots({
   const day = getDayStatus(date, now)
   if (!isValidDateKey(date) || day === 'past') return []
 
-  let cursor = WORKDAY_START_MINUTES
-  if (day === 'today') {
-    const nextStep = Math.ceil(minutesOfDay(now) / SLOT_STEP_MINUTES) * SLOT_STEP_MINUTES
-    cursor = Math.max(cursor, nextStep)
-  }
+  const nowMinutes = minutesOfDay(now)
+  const firstStart = (gapStart: number): number =>
+    day !== 'today' || gapStart >= nowMinutes
+      ? gapStart
+      : Math.ceil(nowMinutes / SLOT_STEP_MINUTES) * SLOT_STEP_MINUTES
 
   const slots: TimeRange[] = []
-  const pushSlot = (from: number, to: number) => {
-    if (to - from >= MIN_DURATION_MINUTES) {
-      slots.push({ start: minutesToTime(from), end: minutesToTime(to) })
+  const pushSlot = (gapStart: number, gapEnd: number) => {
+    const from = firstStart(gapStart)
+    if (gapEnd - from >= MIN_DURATION_MINUTES) {
+      slots.push({ start: minutesToTime(from), end: minutesToTime(gapEnd) })
     }
   }
 
+  let gapStart = WORKDAY_START_MINUTES
   for (const booking of sortByStart(bookingsOn(date, bookings))) {
-    pushSlot(cursor, timeToMinutes(booking.start))
-    cursor = Math.max(cursor, timeToMinutes(booking.end))
+    pushSlot(gapStart, timeToMinutes(booking.start))
+    gapStart = Math.max(gapStart, timeToMinutes(booking.end))
   }
-  pushSlot(cursor, WORKDAY_END_MINUTES)
+  pushSlot(gapStart, WORKDAY_END_MINUTES)
 
   return slots
 }
