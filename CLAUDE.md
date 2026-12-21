@@ -24,6 +24,7 @@ Before reporting a step as done, run `npm run check`.
 
 ## Working agreement
 
+- **Read [PLAN.md](PLAN.md) at the start of every session**: it has the step statuses and what comes next. After completing a step, update it (status, notes, deferred items).
 - **The user owns all git operations** (add, commit, branch, push) and the AI chat export. Claude only uses read-only git commands (`status`, `diff`, `log`, `show`).
 - **Work incrementally.** Do one plan step at a time, verify it, give a brief overview of the changes, then **stop and wait for review**.
 - **Challenge decisions.** Push back on the user's ideas and on this file when something is wrong or overcomplicated, and give a recommendation, not just options.
