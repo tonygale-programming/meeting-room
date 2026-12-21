@@ -143,7 +143,8 @@ Permissions (`getBookingPermissions(booking, now)`, the only place this policy l
 ### Form and error handling
 
 - **Server data never changes form values.** A refetch only changes how options are displayed.
-- The time options are the full step grid ∪ {current value}, each with an `available` flag. Unavailable options are disabled **except the current selection**, which stays visible, is labelled as taken, and shows a field error. Submit stays blocked until the user changes it.
+- The time options are the step grid ∪ the edges of free gaps (booking ends for starts; booking starts and start + 30 min / + 2 h for ends) ∪ {current value}, each with an `available` flag. Unavailable options are disabled **except the current selection**, which stays visible, is labelled as taken, and shows a field error. Submit stays blocked until the user changes it.
+- **Agenda/picker invariant (tested):** every free slot from `getFreeSlots` can be picked, i.e. its start is an available start option and its end (capped at start + 2 h) is an available end option. Off-grid bookings must never create gaps the pickers can't express.
 - 409: show an inline alert, invalidate `['bookings', date]`, keep every field value, and highlight the conflicting booking.
 - 404 on edit: tell the user the booking no longer exists, then refetch. 404 on delete: treat it as success, then refetch.
 - While a mutation is pending, the submit button is disabled and its label shows progress (no double submits).
