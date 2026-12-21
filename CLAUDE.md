@@ -1,0 +1,187 @@
+# Meeting Room Booking
+
+A frontend test task: a UI for booking a single meeting room within a working day (09:00–18:00).
+Users pick a date, see its bookings, and create, edit or delete bookings. There is no real backend: a mock API (MSW) stands in for it.
+Reviewers grade engineering care (business logic, UI states, error handling, API/UI separation, readable TS, responsiveness, a11y), not visual design.
+The timebox is ~5h in total, including tests, README and deploy.
+
+## Commands
+
+```bash
+npm run dev           # Vite dev server (MSW mock API in the browser)
+npm run build         # typecheck + production build
+npm run preview       # serve the production build
+npm run typecheck     # tsc -b
+npm run lint          # oxlint
+npm run format        # prettier --write .
+npm run format:check
+npm test              # vitest run (once)
+npm run test:watch
+npm run check         # lint + format:check + test + build (build includes the typecheck)
+```
+
+Before reporting a step as done, run `npm run check`.
+
+## Working agreement
+
+- **The user owns all git operations** (add, commit, branch, push) and the AI chat export. Claude only uses read-only git commands (`status`, `diff`, `log`, `show`).
+- **Work incrementally.** Do one plan step at a time, verify it, give a brief overview of the changes, then **stop and wait for review**.
+- **Challenge decisions.** Push back on the user's ideas and on this file when something is wrong or overcomplicated, and give a recommendation, not just options.
+- **Discuss UI design** with the user before implementing components.
+- **Discuss stack changes first.** Any change to the agreed stack (replacing, adding or removing a library or tool, even when a template default changed) is discussed with the user before it is implemented.
+- Keep it simple. No speculative abstractions.
+- When requirements are unclear, document an assumption (see the end of this file) instead of guessing silently.
+
+## Stack
+
+| Concern      | Choice                                               | Why                                                                                                    |
+| ------------ | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Runtime      | Node 26 LTS (`.nvmrc`, `engines: 26.x`)              | Current Active LTS; Vercel default; major pinned so deploys do not jump to the next one                |
+| Build        | Vite + React 19 + TypeScript (strict)                | A static SPA, so no SSR concerns; simple to deploy                                                     |
+| Mock API     | MSW (`setupWorker` / `setupServer`)                  | Real `fetch` calls; one set of handlers for dev, the deployed demo and tests; swappable for a real API |
+| Server state | TanStack Query                                       | Loading/error/refetch, per-date cache keys, mutation pending state, invalidation after 409             |
+| UI state     | `useState` / props                                   | No global store needed                                                                                 |
+| Forms        | Controlled form + pure `validateBooking()`           | Three fields; a form library adds nothing                                                              |
+| Controls     | Native `<input type="date">`, `<select>`, `<dialog>` | Accessible by default; no UI kit                                                                       |
+| Styles       | CSS Modules + CSS custom properties                  | No dependency; semantic class names                                                                    |
+| Tests        | Vitest + React Testing Library + MSW (node)          | Same handlers as the app; no E2E (future work)                                                         |
+| Lint/format  | oxlint (Vite template default) + Prettier            | Fast; react, hooks, jsx-a11y and vitest rules                                                          |
+
+## Project structure
+
+```
+src/
+  domain/              pure TS business rules: no React, no fetch, no Date.now()
+    types.ts           Booking, BookingInput, validation result types
+    constants.ts       WORK_START, WORK_END, MIN/MAX_DURATION, SLOT_STEP_MINUTES, TITLE_MAX_LENGTH
+    time.ts            HH:mm <-> minutes, local date keys
+    rules.ts           validateBooking, findConflict, time options, free gaps, getBookingPermissions
+  api/                 network layer: no React
+    http.ts            fetch wrapper -> typed ApiError
+    bookingsApi.ts     getBookings, createBooking, updateBooking, deleteBooking
+  mocks/               mock backend: the ONLY place that knows about MSW and localStorage
+    store.ts           BookingStore interface; memory store (tests) and localStorage store (browser)
+    seed.ts            demo data relative to today
+    handlers.ts        createHandlers(store): validates with domain/, returns 400/404/409/500
+    demo/              "simulate concurrent booking" state + DemoControls panel
+    browser.ts         setupWorker with the localStorage store
+    node.ts            setupServer with the memory store
+  features/bookings/
+    hooks/             TanStack Query hooks, useNow
+    components/        feature components + co-located *.module.css
+  app/                 composition root: main.tsx, App.tsx, providers, global.css
+  test/                setup.ts, render helpers
+```
+
+Tests are co-located: `rules.test.ts` next to `rules.ts`, `BookingForm.test.tsx` next to `BookingForm.tsx`.
+
+## Layering rules (oxlint enforces them via `no-restricted-imports`)
+
+- Dependencies flow one way: `components -> hooks -> api -> http`. Components never call `fetch` or `api/` directly; they go through hooks.
+- `domain/` and `api/` import no React, TanStack Query, `features/` or `mocks/`.
+- `features/` never imports `mocks/` or `msw`. **Only `app/` may import `mocks/`**: it starts the worker and lazily renders `DemoControls` when `?demo=true`.
+- `domain/` is the single source of business rules. The UI and the mock server both use it, and the server still validates every request on its own.
+- **localStorage exists only inside `mocks/`.** Tests use the in-memory store, reset between tests.
+- Switching to a real API: set `VITE_API_MOCKING=disabled` and `VITE_API_BASE_URL`. Nothing in `features/` changes.
+
+## API contract
+
+```
+GET    /api/bookings?date=YYYY-MM-DD  -> 200 Booking[]
+POST   /api/bookings                  -> 201 Booking
+PATCH  /api/bookings/:id              -> 200 Booking
+DELETE /api/bookings/:id              -> 204
+```
+
+```ts
+type Booking = { id: string; date: string; start: string; end: string; title?: string }
+// date: YYYY-MM-DD, start/end: HH:mm
+```
+
+Error body for every non-2xx status:
+
+```ts
+{ error: { code: 'VALIDATION' | 'CONFLICT' | 'NOT_FOUND' | 'FORBIDDEN' | 'INTERNAL'; message: string; details?: unknown } }
+```
+
+| Status | Code         | When                                                      |
+| ------ | ------------ | --------------------------------------------------------- |
+| 400    | `VALIDATION` | A business rule is violated (hours, duration, past time)  |
+| 403    | `FORBIDDEN`  | Editing or deleting a booking the permissions don't allow |
+| 404    | `NOT_FOUND`  | The booking no longer exists                              |
+| 409    | `CONFLICT`   | Overlaps another booking (`details.conflictingBooking`)   |
+| 500    | `INTERNAL`   | Unexpected error                                          |
+
+`http.ts` turns every non-2xx response (and network failures) into an `ApiError { status, code, message, details }`. The UI branches on `code`, never on message text.
+
+## Business rules (domain/)
+
+1. Start and end fall within 09:00–18:00. The latest start is 17:30.
+2. `start < end`.
+3. Duration ≥ 30 min.
+4. Duration ≤ 2 h.
+5. No overlap: `aStart < bEnd && bStart < aEnd`. **Touching is allowed** (10:00–11:00 + 11:00–12:00).
+6. No past time. For today, start ≥ now, rounded up to the step. Past dates are read-only.
+7. When editing, the booking's own `id` is excluded from the conflict check.
+8. The server may return 409 even when the UI thought the slot was free. That's expected, not a bug.
+
+Permissions (`getBookingPermissions(booking, now)`, the only place this policy lives):
+
+- future booking (`now < start`): edit + delete
+- ongoing (`start <= now < end`): **delete only**, which frees the remaining time
+- ended (`end <= now`): read-only
+
+## Conventions
+
+### Time and dates
+
+- Times are `HH:mm` strings at the boundaries and **minutes since midnight** for all math and comparisons.
+- Dates are local `YYYY-MM-DD`. **Never use `toISOString()` for date keys**: it converts to UTC and gives the wrong day in the evening or early morning.
+- Domain functions take `now` as a parameter; they never call `Date.now()` / `new Date()`. In the UI, `useNow()` provides a `now` that ticks every minute.
+- `SLOT_STEP_MINUTES` (15) is the only source of the time-grid step. Don't hardcode 15 or 30 anywhere else.
+
+### Form and error handling
+
+- **Server data never changes form values.** A refetch only changes how options are displayed.
+- The time options are the full step grid ∪ {current value}, each with an `available` flag. Unavailable options are disabled **except the current selection**, which stays visible, is labelled as taken, and shows a field error. Submit stays blocked until the user changes it.
+- 409: show an inline alert, invalidate `['bookings', date]`, keep every field value, and highlight the conflicting booking.
+- 404 on edit: tell the user the booking no longer exists, then refetch. 404 on delete: treat it as success, then refetch.
+- While a mutation is pending, the submit button is disabled and its label shows progress (no double submits).
+- Every async view handles **loading, empty, error (with retry) and success**.
+
+### React and TypeScript
+
+- Function components, named exports (no default exports, except where a tool requires one).
+- Props types are declared next to the component (`type BookingFormProps = {...}`).
+- `strict` + `noUncheckedIndexedAccess`. No `any`, no non-null `!` without a comment explaining why.
+- `import type` for type-only imports (enforced).
+- Query keys come from a single factory (`bookingKeys.byDate(date)`), never inline arrays.
+- Derive values instead of syncing state with `useEffect`.
+- Formatting is Prettier (no semicolons, single quotes, width 100). Don't hand-format.
+
+### Accessibility
+
+- Every control has a visible `<label>`. Field errors are linked with `aria-describedby`, and invalid fields get `aria-invalid`.
+- Async status and errors are announced via `role="status"` / `role="alert"` (aria-live).
+- The full flow works with the keyboard only; focus moves sensibly after save, cancel and delete (and back to the trigger after a dialog closes).
+- Don't convey meaning by color alone.
+
+### Testing
+
+- **Domain:** exhaustive unit tests for the rules, especially the boundaries (touching, exactly 30 min / 2 h, 17:30–18:00, now == start, edit self-overlap).
+- **Integration:** RTL + MSW node server for key flows (list states, create, 409 keeps input and refreshes, edit, permissions).
+- Query by role or label, not by test id or class name. Use `userEvent`, not `fireEvent`.
+- Control time by passing `now` (domain) or with Vitest fake timers (UI), never with real time.
+
+## Assumptions and open questions
+
+The user is asking the hiring team about these. Until they answer, these assumptions hold and are documented in the README:
+
+- Time step: **15 min** (`SLOT_STEP_MINUTES`)
+- Ongoing bookings: delete only; ended bookings: read-only
+- Weekends are bookable (no weekend rules)
+- Title is optional, trimmed, max 100 characters
+- An edit cannot move a booking to another date
+- Timezone: the browser's local time is the room's time
+- UI language: English
+- The mock data lives in the browser (MSW), so each visitor has their own data; it is persisted in localStorage

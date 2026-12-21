@@ -1,0 +1,47 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["react", "typescript", "oxc", "jsx-a11y", "vitest"],
+  "ignorePatterns": ["dist", "coverage", "public/mockServiceWorker.js"],
+  "rules": {
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "warn",
+    "react/only-export-components": ["warn", { "allowConstantExport": true }],
+    "typescript/no-explicit-any": "error",
+    "typescript/consistent-type-imports": "error",
+    "eqeqeq": "error"
+  },
+  "overrides": [
+    {
+      "files": ["src/domain/**", "src/api/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["react", "react-dom", "@tanstack/*", "**/features/**", "**/mocks/**"],
+                "message": "domain/ and api/ are framework-free and must not depend on UI or mocks."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/features/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/mocks/**", "msw", "msw/*"],
+                "message": "The UI must not know about the mock API. Only app/ may import mocks/."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
