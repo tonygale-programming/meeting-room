@@ -69,6 +69,7 @@ src/
     browser.ts         setupWorker with the localStorage store
     node.ts            setupServer with the memory store
   features/bookings/
+    agenda.ts          getAgendaItems: bookings + free slots in time order (pure)
     hooks/             TanStack Query hooks, useNow
     components/        feature components + co-located *.module.css
   app/                 composition root: main.tsx, App.tsx, providers, global.css
@@ -132,7 +133,7 @@ Demo (`mocks/demo/`): with `simulateConflict` on, the next **valid** create/edit
 3. Duration ≥ 30 min.
 4. Duration ≤ 2 h.
 5. No overlap: `aStart < bEnd && bStart < aEnd`. **Touching is allowed** (10:00–11:00 + 11:00–12:00).
-6. No past time. For today, start ≥ now (exact, not rounded). Past dates are read-only. The start picker offers grid times and booking ends that haven't passed, so today's first grid option is now rounded up to the step.
+6. No past time, at minute precision: booking times are whole minutes, and a start is past once its minute has begun (at 09:30:00 and 09:30:59, 09:30 is past; 09:31 is not). The answer is the same for any `now` within a minute, so the UI's minute clock and the server always agree. Past dates are read-only. The start picker offers grid times and booking ends that haven't passed, so today's first grid option is the next minute rounded up to the step.
 7. When editing, the booking's own `id` is excluded from the conflict check.
 8. The server may return 409 even when the UI thought the slot was free. That's expected, not a bug.
 
@@ -148,7 +149,7 @@ Permissions (`getBookingPermissions(booking, now)`, the only place this policy l
 
 - Times are `HH:mm` strings at the boundaries and **minutes since midnight** for all math and comparisons.
 - Dates are local `YYYY-MM-DD`. **Never use `toISOString()` for date keys**: it converts to UTC and gives the wrong day in the evening or early morning.
-- Domain functions take `now` as a parameter; they never call `Date.now()` / `new Date()`. In the UI, `useNow()` provides a `now` that ticks every minute.
+- Domain functions take `now` as a parameter; they never call `Date.now()` / `new Date()`. In the UI, `useNow()` provides the current time, updated as each minute begins (rule 6 is at minute precision, so its value within a minute doesn't matter).
 - `SLOT_STEP_MINUTES` (15) is the only source of the time-grid step. Don't hardcode 15 or 30 anywhere else.
 
 ### Form and error handling

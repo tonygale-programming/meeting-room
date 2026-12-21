@@ -225,8 +225,12 @@ describe('validateBooking', () => {
       ])
     })
 
-    it('accepts a start exactly at now', () => {
-      expect(validate(input('10:00', '11:00'), [], at(10, 0, 0))).toEqual([])
+    it('accepts a start in the next minute, a second before it begins', () => {
+      expect(validate(input('10:00', '11:00'), [], at(9, 59, 59))).toEqual([])
+    })
+
+    it('rejects a start as soon as its minute begins (minute precision)', () => {
+      expect(codes(validate(input('10:00', '11:00'), [], at(10, 0, 0)))).toEqual(['PAST_TIME'])
     })
 
     it('rejects a start a few seconds in the past', () => {

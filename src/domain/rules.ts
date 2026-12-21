@@ -34,6 +34,16 @@ const LAST_START_MINUTES = WORKDAY_END_MINUTES - MIN_DURATION_MINUTES
 /** The earliest end that still fits the minimum duration. */
 const FIRST_END_MINUTES = WORKDAY_START_MINUTES + MIN_DURATION_MINUTES
 
+/**
+ * Rule 6 at minute precision: the earliest start today that hasn't passed. Booking times are
+ * whole minutes, and a minute is past once it has begun (at 09:30:00 and at 09:30:59, a 09:30
+ * start is past). The result is the same for every `now` within one minute, so a UI clock that
+ * updates once a minute agrees with the server, which passes the exact time.
+ */
+function firstFutureMinute(now: Date): number {
+  return Math.floor(minutesOfDay(now)) + 1
+}
+
 // ---------------------------------------------------------------------------
 // Overlap
 
@@ -153,7 +163,7 @@ export function validateBooking(
   const day = getDayStatus(input.date, now)
   if (day === 'past') {
     issues.push({ code: 'PAST_DATE', field: 'date', message: "You can't book a date in the past." })
-  } else if (day === 'today' && start < minutesOfDay(now)) {
+  } else if (day === 'today' && start < firstFutureMinute(now)) {
     issues.push({
       code: 'PAST_TIME',
       field: 'start',
@@ -222,11 +232,11 @@ export function getStartOptions({
 }: OptionsContext): TimeOption[] {
   const day = getDayStatus(date, now)
   const dateBookable = isValidDateKey(date) && day !== 'past'
-  const nowMinutes = minutesOfDay(now)
+  const earliestStart = firstFutureMinute(now)
 
   const isAvailable = (value: TimeOfDay): boolean => {
     const start = timeToMinutes(value)
-    if (!dateBookable || (day === 'today' && start < nowMinutes)) return false
+    if (!dateBookable || (day === 'today' && start < earliestStart)) return false
     if (start < WORKDAY_START_MINUTES || start > LAST_START_MINUTES) return false
     const shortest = { date, start: value, end: minutesToTime(start + MIN_DURATION_MINUTES) }
     return !findConflict(shortest, bookings, editingId)
@@ -331,11 +341,11 @@ export function getFreeSlots({
   const day = getDayStatus(date, now)
   if (!isValidDateKey(date) || day === 'past') return []
 
-  const nowMinutes = minutesOfDay(now)
+  const earliestStart = firstFutureMinute(now)
   const firstStart = (gapStart: number): number =>
-    day !== 'today' || gapStart >= nowMinutes
+    day !== 'today' || gapStart >= earliestStart
       ? gapStart
-      : Math.ceil(nowMinutes / SLOT_STEP_MINUTES) * SLOT_STEP_MINUTES
+      : Math.ceil(earliestStart / SLOT_STEP_MINUTES) * SLOT_STEP_MINUTES
 
   const slots: TimeRange[] = []
   const pushSlot = (gapStart: number, gapEnd: number) => {

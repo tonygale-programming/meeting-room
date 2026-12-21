@@ -15,8 +15,8 @@ Each step ends with a brief overview, then a pause for the user's review and com
 | 1   | Domain logic + unit tests                                                                                                                              | Done     |
 | 2   | API layer + MSW mock server (stores, handlers, seed, demo state) + review fixes                                                                        | Done     |
 | 2.5 | UI design discussion with the user (no code)                                                                                                           | Done     |
-| 3   | Date navigation + agenda list with loading/empty/error states                                                                                          | **Next** |
-| 4   | Booking panel (aside/dialog hosts, `useMediaQuery` + `matchMedia` stub), form, validation, server errors, 409                                          | To do    |
+| 3   | Date navigation + agenda list with loading/empty/error states                                                                                          | Done     |
+| 4   | Booking panel (aside/dialog hosts, `useMediaQuery` + `matchMedia` stub), form, validation, server errors, 409                                          | **Next** |
 | 5   | Delete with confirmation (ongoing = delete only, ended = read-only)                                                                                    | To do    |
 | 6   | Integration tests (RTL + MSW): list states, create, 409 keeps input and refreshes, edit self-overlap, permissions, and the cases from the UI decisions | To do    |
 | 7   | Responsive and a11y pass: labels, aria-describedby, aria-live, focus, keyboard                                                                         | To do    |
@@ -73,6 +73,25 @@ Each step ends with a brief overview, then a pause for the user's review and com
 **Demo controls:** a `<details>` panel in the bottom-left corner on desktop, at the end of the page on mobile.
 
 **Extra step 6 tests:** after a 409, "Book" keeps the title; crossing the breakpoint keeps the draft; a 403 on edit shows `locked`; one test covers the mobile dialog host.
+
+## Step 3 notes
+
+- `features/bookings/agenda.ts`: `getAgendaItems()` merges bookings and `getFreeSlots` in time order (pure, unit-tested).
+- `app/queryClient.ts`:
+  - queries retry up to 2 times, only for `NETWORK`/`INTERNAL`; mutations never retry;
+  - `networkMode: 'always'`, so offline shows an error instead of loading forever;
+  - `refetchOnReconnect: true` must be set explicitly, because TanStack turns it off in 'always' mode;
+  - tests build their client from `createQueryClient()`, with only `retry` overridden.
+- Rule 6 is now at **minute precision** in the domain (`firstFutureMinute` in `rules.ts`): a start is past once its minute has begun. Before, the rule compared with the exact time, so a UI snapshot taken at 09:30:00.000 kept offering 09:30 for a whole minute while the server rejected it. `useNow` returns the real time and ticks as each minute begins and when the tab becomes visible again. The only behaviour change: a 09:30 start at exactly 09:30:00.000 is now rejected. Mention it in the README assumptions.
+- `DayNavigator` keeps a draft for the date input, so Chrome's typing buffer isn't reset. It navigates only to valid dates with four-digit years (1000–9999), since Chrome reports partial years like `0202-…` while you type, and restores the date on blur. Prev/next are disabled at the bounds.
+- Agenda messages:
+  - "No bookings for this day." when the day has no bookings;
+  - "No free time left today." / "No free time left on this day." whenever nothing is bookable, with or without bookings;
+  - nothing extra on past days, which already show the read-only note.
+- A failed background refetch keeps the list and shows an alert with Retry ("may be out of date"). The day heading is a polite live region.
+- oxlint `jsx-a11y/prefer-tag-over-role` is off: `role="status"` is announced more reliably than `<output>` (VoiceOver).
+- The panel column (two-pane grid) arrives in step 4 with the form; the page is a single column for now.
+- The step 3 review findings (date typing, offline, calendar edges, mobile header height, minor rendering issues) are fixed, with regression tests. Re-checked in headless Chrome 159: date typing digit by digit works (partial years send no request), offline shows an error and recovers on reconnect, and the mobile header is 157 px at 375×667 ("Today" wraps only below 360 px). Safari, Firefox and screen readers are not checked yet (step 7).
 
 ## Not yet in the browser
 

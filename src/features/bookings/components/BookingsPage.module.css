@@ -1,0 +1,31 @@
+.page {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 0 var(--space-4) var(--space-6);
+}
+
+.header {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4) 0;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-bg);
+}
+
+.title {
+  margin: 0;
+  font-size: 1.5rem;
+}
+
+.main {
+  padding-top: var(--space-4);
+}
+
+/* Mobile: keep the day navigation in reach while scrolling the agenda. */
+@media (max-width: 899px) {
+  .header {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
+}
