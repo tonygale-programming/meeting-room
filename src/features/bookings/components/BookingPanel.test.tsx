@@ -73,7 +73,7 @@ describe('creating a booking', () => {
 
     expect(await screen.findByText('Booking created, 11:00–12:00.')).toBeInTheDocument()
     expect(panel('Book the room')).toBeInTheDocument()
-    expect(await agendaRows()).toContain('11:00–12:00RetroEdit')
+    expect(await agendaRows()).toContain('11:00–12:00RetroEditDelete')
     expect(rowOf('Retro')).toHaveFocus()
   })
 
@@ -128,7 +128,7 @@ describe('creating a booking', () => {
     expect(within(form).getByLabelText(/Title/)).toHaveValue('Retro')
     expect(within(form).getByLabelText('Start')).toHaveDisplayValue('15:00 (unavailable)')
     expect(within(form).getByLabelText('Start')).toHaveFocus()
-    expect(await agendaRows()).toContain('15:00–16:00Another teamJust bookedEdit')
+    expect(await agendaRows()).toContain('15:00–16:00Another teamJust bookedEditDelete')
 
     // Another free slot: only the time changes, the title stays.
     await user.click(screen.getByRole('button', { name: 'Book 16:00–18:00' }))
@@ -185,7 +185,7 @@ describe('creating a booking', () => {
 
     expect(await screen.findByText('Booking created, 11:00–12:00.')).toBeInTheDocument()
     expect(await within(agenda()).findByRole('alert')).toHaveTextContent(/may be out of date/)
-    expect(await agendaRows()).toContain('11:00–12:00RetroEdit')
+    expect(await agendaRows()).toContain('11:00–12:00RetroEditDelete')
     expect(rowOf('Retro')).toHaveFocus()
   })
 
@@ -214,8 +214,54 @@ describe('creating a booking', () => {
     saveB.open()
     expect(await screen.findByText('Booking created, 15:00–16:00.')).toBeInTheDocument()
     expect(await agendaRows()).toEqual(
-      expect.arrayContaining(['11:00–12:00UntitledEdit', '15:00–16:00UntitledEdit']),
+      expect.arrayContaining(['11:00–12:00UntitledEditDelete', '15:00–16:00UntitledEditDelete']),
     )
+  })
+
+  it('shows a server error without waiting for the list to refresh', async () => {
+    const { user, form } = await openBooking('11:00–14:00')
+    const refresh = gate()
+    server.use(
+      http.get('*/api/bookings', () => refresh.opened),
+      http.post('*/api/bookings', () =>
+        HttpResponse.json(
+          { error: { code: 'INTERNAL', message: 'Server error.' } },
+          { status: 500 },
+        ),
+      ),
+    )
+
+    await user.click(within(form).getByRole('button', { name: 'Create booking' }))
+
+    expect(await within(form).findByRole('alert')).toHaveTextContent('Server error.')
+    refresh.open()
+  })
+
+  it.each([
+    [500, 'INTERNAL', 'Server error.'],
+    [409, 'CONFLICT', 'Someone else has just booked this time.'],
+  ])('reports a save that fails (%i) after the form was closed', async (status, code, reason) => {
+    const save = gate()
+    server.use(
+      http.post('*/api/bookings', async () => {
+        await save.opened
+        return HttpResponse.json({ error: { code, message: 'Server error.' } }, { status })
+      }),
+    )
+    const { user, form } = await openBooking('11:00–14:00')
+    await user.type(within(form).getByLabelText(/Title/), 'Retro')
+    await user.click(within(form).getByRole('button', { name: 'Create booking' }))
+    // Changing the date closes the form too, so the message names the day.
+    await user.click(screen.getByRole('button', { name: 'Next day' }))
+
+    save.open()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      `Couldn't save Retro, Tue 10 Mar, 11:00–12:00. ${reason}`,
+    )
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(within(agenda()).getByRole('heading', { level: 2 })).toHaveFocus()
   })
 
   it('keeps the form open when Today is chosen on today', async () => {
@@ -265,19 +311,92 @@ describe('editing a booking', () => {
 
   it('can be offered only for upcoming bookings', async () => {
     renderWithProviders(<BookingsPage />)
-    expect(await agendaRows()).toContain('10:00–11:00Design reviewIn progress')
+    expect(await agendaRows()).toContain('10:00–11:00Design reviewIn progressDelete')
   })
 
   it('saves a longer time that overlaps only the booking itself', async () => {
     const { user, form } = await openEdit()
     expect(within(form).getByLabelText(/Title/)).toHaveValue('Planning')
-    expect(await agendaRows()).toContain('14:00–15:00PlanningEditingEdit')
+    expect(await agendaRows()).toContain('14:00–15:00PlanningEditingEditDelete')
 
     await user.selectOptions(within(form).getByLabelText('End'), '15:30')
     await user.click(within(form).getByRole('button', { name: 'Save changes' }))
 
     expect(await screen.findByText('Booking updated, 14:00–15:30.')).toBeInTheDocument()
-    expect(await agendaRows()).toContain('14:00–15:30PlanningEdit')
+    expect(await agendaRows()).toContain('14:00–15:30PlanningEditDelete')
+  })
+
+  it('keeps a time that another tab changed when only the title was edited', async () => {
+    const { user, form } = await openEdit()
+    const title = within(form).getByLabelText(/Title/)
+    await user.clear(title)
+    await user.type(title, 'Roadmap')
+    testStore.save({ ...PLANNING, start: '16:00', end: '17:00' })
+
+    await user.click(within(form).getByRole('button', { name: 'Save changes' }))
+
+    expect(await screen.findByText('Booking updated, 16:00–17:00.')).toBeInTheDocument()
+    expect(testStore.get(PLANNING.id)).toEqual({
+      ...PLANNING,
+      start: '16:00',
+      end: '17:00',
+      title: 'Roadmap',
+    })
+  })
+
+  it('saves only the title although the old time was taken after a move', async () => {
+    const { user, form, queryClient } = await openEdit()
+    testStore.save({ ...PLANNING, start: '16:00', end: '17:00' })
+    testStore.save({ ...PLANNING, id: 'other', title: 'Another team' })
+    await act(() => queryClient.invalidateQueries())
+    const start = await within(form).findByDisplayValue('14:00 (unavailable)')
+    expect(start).not.toHaveAttribute('aria-invalid')
+
+    await user.type(within(form).getByLabelText(/Title/), ' 2')
+    await user.click(within(form).getByRole('button', { name: 'Save changes' }))
+
+    expect(await screen.findByText('Booking updated, 16:00–17:00.')).toBeInTheDocument()
+    expect(testStore.get(PLANNING.id)?.title).toBe('Planning 2')
+  })
+
+  it('still checks a time the user changed', async () => {
+    const { user, form, queryClient } = await openEdit()
+    const end = within(form).getByLabelText('End')
+    await user.selectOptions(end, '15:30')
+    testStore.save({ ...PLANNING, id: 'other', start: '15:00', end: '16:00' })
+    await act(() => queryClient.invalidateQueries())
+    await within(form).findByDisplayValue('15:30 (unavailable)')
+
+    await user.click(within(form).getByRole('button', { name: 'Save changes' }))
+
+    expect(end).toHaveAttribute('aria-invalid', 'true')
+    expect(testStore.get(PLANNING.id)).toEqual(PLANNING)
+  })
+
+  it('saves only the title although the old start has passed after a move', async () => {
+    setFakeNow(new Date(2026, 2, 10, 13, 59, 30))
+    const { user, form, queryClient } = await openEdit()
+    await user.type(within(form).getByLabelText(/Title/), ' 2')
+    testStore.save({ ...PLANNING, start: '16:00', end: '17:00' })
+    await act(() => queryClient.invalidateQueries())
+    expect(await agendaRows()).toContain('16:00–17:00PlanningEditingEditDelete')
+    await act(() => vi.advanceTimersByTimeAsync(30_000)) // 14:00
+
+    await user.click(within(form).getByRole('button', { name: 'Save changes' }))
+
+    expect(await screen.findByText('Booking updated, 16:00–17:00.')).toBeInTheDocument()
+    expect(testStore.get(PLANNING.id)?.title).toBe('Planning 2')
+  })
+
+  it('keeps a title that another tab changed when only the time was edited', async () => {
+    const { user, form } = await openEdit()
+    await user.selectOptions(within(form).getByLabelText('End'), '15:30')
+    testStore.save({ ...PLANNING, title: 'Roadmap' })
+
+    await user.click(within(form).getByRole('button', { name: 'Save changes' }))
+
+    expect(await screen.findByText('Booking updated, 14:00–15:30.')).toBeInTheDocument()
+    expect(testStore.get(PLANNING.id)).toEqual({ ...PLANNING, end: '15:30', title: 'Roadmap' })
   })
 
   it('says when the booking no longer exists (404)', async () => {
@@ -334,7 +453,7 @@ describe('editing a booking', () => {
     const { queryClient } = await openEdit()
     testStore.save({ ...PLANNING, start: '16:00', end: '17:00' })
     await act(() => queryClient.invalidateQueries())
-    expect(await agendaRows()).toContain('16:00–17:00PlanningEditingEdit')
+    expect(await agendaRows()).toContain('16:00–17:00PlanningEditingEditDelete')
 
     await act(() => vi.advanceTimersByTimeAsync(30_000)) // 14:00, Planning's old start
 

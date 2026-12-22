@@ -61,9 +61,9 @@ describe('agenda', () => {
 
     expect(await agendaRows()).toEqual([
       '09:00–09:30StandupEnded',
-      '10:00–11:00Design reviewIn progress',
+      '10:00–11:00Design reviewIn progressDelete',
       '11:00–14:00FreeBook',
-      '14:00–15:00UntitledEdit',
+      '14:00–15:00UntitledEditDelete',
       '15:00–18:00FreeBook',
     ])
     expect(screen.queryByText('Loading bookings…')).not.toBeInTheDocument()
@@ -72,7 +72,7 @@ describe('agenda', () => {
   it('updates statuses as time passes, without a refetch', async () => {
     testStore.reset([booking(TODAY, '10:00', '11:00', 'Design review')])
     renderWithProviders(<BookingsPage />)
-    expect(await agendaRows()).toContain('10:00–11:00Design reviewIn progress')
+    expect(await agendaRows()).toContain('10:00–11:00Design reviewIn progressDelete')
 
     await act(() => vi.advanceTimersByTimeAsync(40 * 60_000)) // 11:00
 
@@ -83,7 +83,10 @@ describe('agenda', () => {
     setFakeNow(new Date(2026, 2, 10, 9, 29, 30))
     testStore.reset([booking(TODAY, '09:00', '09:30', 'Standup')])
     renderWithProviders(<BookingsPage />)
-    expect(await agendaRows()).toEqual(['09:00–09:30StandupIn progress', '09:30–18:00FreeBook'])
+    expect(await agendaRows()).toEqual([
+      '09:00–09:30StandupIn progressDelete',
+      '09:30–18:00FreeBook',
+    ])
 
     // useNow ticks at exactly 09:30:00; at 09:30:30 the server rejects a 09:30 start too.
     await act(() => vi.advanceTimersByTimeAsync(60_000))
@@ -122,7 +125,10 @@ describe('agenda', () => {
     const { user } = renderWithProviders(<BookingsPage />)
 
     expect(await findInAgenda('No free time left today.')).toBeInTheDocument()
-    expect(await agendaRows()).toEqual(['15:00–17:00WorkshopIn progress', '17:00–17:40Wrap-upEdit'])
+    expect(await agendaRows()).toEqual([
+      '15:00–17:00WorkshopIn progressDelete',
+      '17:00–17:40Wrap-upEditDelete',
+    ])
 
     await user.click(screen.getByRole('button', { name: 'Next day' }))
     expect(await findInAgenda('No free time left on this day.')).toBeInTheDocument()
@@ -141,14 +147,14 @@ describe('errors and recovery', () => {
 
     await user.click(screen.getByRole('button', { name: 'Retry' }))
 
-    expect(await agendaRows()).toContain('14:00–15:00PlanningEdit')
+    expect(await agendaRows()).toContain('14:00–15:00PlanningEditDelete')
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('keeps the list when a background refresh fails, and retries', async () => {
     testStore.reset([booking(TODAY, '14:00', '15:00', 'Planning')])
     const { user, queryClient } = renderWithProviders(<BookingsPage />)
-    expect(await agendaRows()).toContain('14:00–15:00PlanningEdit')
+    expect(await agendaRows()).toContain('14:00–15:00PlanningEditDelete')
 
     server.use(http.get('*/api/bookings', serverError, { once: true }))
     testStore.reset([
@@ -160,7 +166,7 @@ describe('errors and recovery', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       "Couldn't refresh the bookings, so they may be out of date. The server is down.",
     )
-    expect(await agendaRows()).toContain('14:00–15:00PlanningEdit')
+    expect(await agendaRows()).toContain('14:00–15:00PlanningEditDelete')
 
     await user.click(screen.getByRole('button', { name: 'Retry' }))
 
@@ -182,7 +188,7 @@ describe('errors and recovery', () => {
       window.dispatchEvent(new Event('online'))
     })
 
-    expect(await agendaRows()).toContain('14:00–15:00PlanningEdit')
+    expect(await agendaRows()).toContain('14:00–15:00PlanningEditDelete')
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 })
@@ -200,7 +206,7 @@ describe('day navigation', () => {
     expect(dayHeading()).toHaveTextContent('Wednesday, 11 March 2026')
     expect(await agendaRows()).toEqual([
       '09:00–13:10FreeBook',
-      '13:10–14:00Client callEdit',
+      '13:10–14:00Client callEditDelete',
       '14:00–18:00FreeBook',
     ])
 
@@ -225,7 +231,7 @@ describe('day navigation', () => {
     await user.type(dateInput, '2026-04-02')
 
     expect(dayHeading()).toHaveTextContent('Thursday, 2 April 2026')
-    expect(await agendaRows()).toContain('09:00–10:00Offsite prepEdit')
+    expect(await agendaRows()).toContain('09:00–10:00Offsite prepEditDelete')
   })
 
   it('ignores partial years while typing and restores the date on blur', async () => {

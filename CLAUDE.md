@@ -65,24 +65,25 @@ src/
     store.ts           BookingStore interface; memory store (tests) and localStorage store (browser)
     seed.ts            demo data relative to today
     handlers.ts        createHandlers(store): validates with domain/, returns 400/404/409/500
-    demo/              "simulate concurrent booking" state + DemoControls panel
+    demo/              "simulate concurrent booking" state (DemoControls panel: step 7.5)
     browser.ts         setupWorker with the localStorage store
     node.ts            setupServer with the memory store
   features/bookings/
     agenda.ts          getAgendaItems: bookings + free slots in time order (pure)
+    panel.ts           panel state types, drafts, changedFields (pure)
     hooks/             TanStack Query hooks, useNow
     components/        feature components + co-located *.module.css
-  app/                 composition root: main.tsx, App.tsx, providers, global.css
+  app/                 composition root: main.tsx, App.tsx, queryClient.ts, global.css
   test/                setup.ts, render helpers
 ```
 
-Tests are co-located: `rules.test.ts` next to `rules.ts`, `BookingForm.test.tsx` next to `BookingForm.tsx`.
+Tests are co-located: `rules.test.ts` next to `rules.ts`, `BookingPanel.test.tsx` next to `BookingPanel.tsx`.
 
 ## Layering rules (oxlint enforces the import rules via `no-restricted-imports`)
 
 - Dependencies flow one way: `components -> hooks -> api -> http`. Components (`features/**/components/`) never call `fetch` or import runtime code from `api/`; they go through hooks. `import type` from `api/` (e.g. `ApiError`) is allowed.
 - `domain/` and `api/` import no React, TanStack Query, `features/` or `mocks/`; `domain/` doesn't import `api/` either.
-- `features/` never imports `mocks/` or `msw`. **Only `app/` may import `mocks/`**: it starts the worker and lazily renders `DemoControls` when `?demo=true`. Tests (`*.test.ts(x)`, `src/test/`) are exempt and use `mocks/node`.
+- `features/` never imports `mocks/` or `msw`. **Only `app/` may import `mocks/`**: it starts the worker, and will lazily render `DemoControls` when `?demo=true` (step 7.5). Tests (`*.test.ts(x)`, `src/test/`) are exempt and use `mocks/node`.
 - `domain/` is the single source of business rules. The UI and the mock server both use it, and the server still validates every request on its own.
 - **localStorage exists only inside `mocks/`.** Tests use the in-memory store, reset after every test by `src/test/setup.ts`.
 - The localStorage store reads on every operation (no cache), so two open tabs share data and produce real 409s.
@@ -155,11 +156,13 @@ Permissions (`getBookingPermissions(booking, now)`, the only place this policy l
 ### Form and error handling
 
 - **Server data never changes form values.** A refetch only changes how options are displayed.
-- The time options are the step grid ∪ the edges of free gaps (booking ends for starts; booking starts and start + 30 min / + 2 h for ends) ∪ {current value}, each with an `available` flag. Unavailable options are disabled **except the current selection**, which stays visible, is labelled "(unavailable)" (it may be taken or past), and shows a field error. Submit stays blocked until the user changes it.
+- The time options are the step grid ∪ the edges of free gaps (booking ends for starts; booking starts and start + 30 min / + 2 h for ends) ∪ {current value}, each with an `available` flag. Unavailable options are disabled **except the current selection**, which stays visible, is labelled "(unavailable)" (it may be taken or past), and shows a field error. Submit stays blocked until the user changes it. The exception is an edit whose time is untouched (see below).
 - **Agenda/picker invariant (tested both ways, plus a seeded randomized test):** the agenda shows exactly the time the form can book.
   - Every free slot from `getFreeSlots` can be picked: its start is an available start option and its end (capped at start + 2 h) is an available end option.
   - Every range the pickers allow lies inside one free slot. Today, a gap starts at its own start (09:00 or a booking end, possibly off-grid) if that hasn't passed, otherwise at now rounded up to the step.
   - Off-grid bookings must never create gaps the pickers can't express, or hide time the pickers allow.
+- An edit sends only the fields the user changed since the form opened (start and end together), so it can't undo another client's change to the rest. The form skips the time rules while the time is untouched; permissions and the server's validation still apply.
+- A save or delete that fails after its form or dialog was closed shows a page-level alert. No failure is silent.
 - 409: show an inline alert, invalidate `['bookings', date]`, keep every field value, and highlight the conflicting booking.
 - 404 on edit: tell the user the booking no longer exists, then refetch. 404 on delete: treat it as success, then refetch.
 - While a mutation is pending, the submit button is disabled (`aria-disabled`, so it keeps focus; the handler ignores clicks) and its label shows progress (no double submits).

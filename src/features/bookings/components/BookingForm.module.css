@@ -11,6 +11,12 @@
   background: var(--color-danger-soft);
 }
 
+/* Both can name another booking, whose title may be one long word. */
+.alert,
+.error {
+  overflow-wrap: anywhere;
+}
+
 .time {
   display: grid;
   gap: var(--space-2);

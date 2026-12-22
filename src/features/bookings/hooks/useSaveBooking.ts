@@ -2,13 +2,13 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { createBooking, getConflictingBooking, updateBooking } from '../../../api/bookingsApi'
 import { isApiError } from '../../../api/http'
 import type { Booking, DateKey } from '../../../domain/types'
-import type { Draft } from '../panel'
+import { changedFields, type Draft } from '../panel'
 import { bookingKeys } from './bookingKeys'
 
 export type SaveRequest = {
   date: DateKey
-  /** The booking being edited; without it, a new booking is created. */
-  id?: string
+  /** The booking being edited, as it was when the form opened. Without it, one is created. */
+  editing?: Booking
   draft: Draft
 }
 
@@ -23,24 +23,36 @@ export type SaveResult =
 export function useSaveBooking() {
   const queryClient = useQueryClient()
   const { mutateAsync } = useMutation({
-    mutationFn: ({ date, id, draft }: SaveRequest) => {
+    mutationFn: ({ date, editing, draft }: SaveRequest) => {
+      if (editing) return updateBooking(editing.id, changedFields(editing, draft))
       const title = draft.title.trim()
-      return id === undefined
-        ? createBooking({ date, start: draft.start, end: draft.end, ...(title ? { title } : {}) })
-        : // An empty title clears it.
-          updateBooking(id, { start: draft.start, end: draft.end, title })
+      return createBooking({
+        date,
+        start: draft.start,
+        end: draft.end,
+        ...(title ? { title } : {}),
+      })
     },
     // The saved booking goes into the list at once, so it shows even if the refresh below fails.
-    onSuccess: (saved, { date }) =>
+    // An edit only replaces its booking: if that was deleted meanwhile, a late answer must not
+    // bring it back.
+    onSuccess: (saved, { date, editing }) =>
       queryClient.setQueryData<Booking[]>(
         bookingKeys.byDate(date),
-        (list) => list && [...list.filter((booking) => booking.id !== saved.id), saved],
+        (list) =>
+          list &&
+          (editing
+            ? list.map((booking) => (booking.id === saved.id ? saved : booking))
+            : [...list.filter((booking) => booking.id !== saved.id), saved]),
       ),
-    // Every outcome refreshes the day. After an error (409, 403, 404) the list is stale, so the
-    // save stays pending until it is fresh and the UI never shows the alert next to an old list.
+    // Every outcome refreshes the day. A 409, 403 or 404 means the list is stale, so the save
+    // stays pending until it is fresh and the UI never shows the alert next to an old list.
+    // Other errors say nothing about the list, so they show at once.
     onSettled: (_data, error, { date }) => {
       const refresh = queryClient.invalidateQueries({ queryKey: bookingKeys.byDate(date) })
-      return error ? refresh : undefined
+      return isApiError(error) && ['CONFLICT', 'FORBIDDEN', 'NOT_FOUND'].includes(error.code)
+        ? refresh
+        : undefined
     },
   })
 

@@ -3,7 +3,7 @@ import { TITLE_MAX_LENGTH } from '../../../domain/constants'
 import { getEndOptions, getStartOptions, validateBooking } from '../../../domain/rules'
 import { formatTimeRange } from '../../../domain/time'
 import type { Booking, DateKey, IssueField, TimeOption } from '../../../domain/types'
-import { changeStart, type Draft, type FormAlert } from '../panel'
+import { changeStart, isTimeChanged, type Draft, type FormAlert } from '../panel'
 import styles from './BookingForm.module.css'
 import { cx } from './classNames'
 
@@ -12,7 +12,8 @@ type BookingFormProps = {
   date: DateKey
   now: Date
   bookings: readonly Booking[]
-  editingId?: string
+  /** The booking being edited, as it was when the form opened. */
+  editing?: Booking
   draft: Draft
   submitted: boolean
   alert?: FormAlert
@@ -30,7 +31,7 @@ export function BookingForm({
   date,
   now,
   bookings,
-  editingId,
+  editing,
   draft,
   submitted,
   alert,
@@ -60,18 +61,22 @@ export function BookingForm({
   }, [focusRequest])
 
   // Server data only changes how options are displayed; the draft stays the user's.
+  const editingId = editing?.id
   const context = { date, bookings, editingId }
   const startOptions = getStartOptions({ ...context, now, selected: draft.start })
   const endOptions = getEndOptions({ ...context, start: draft.start, selected: draft.end })
+  // An untouched time isn't sent, so it isn't checked either: another client may have moved the
+  // booking, and its old time may be taken or past. The server still validates the result.
+  const checkTime = !editing || isTimeChanged(editing, draft)
   const issues = validateBooking(
     { date, start: draft.start, end: draft.end, title: draft.title },
     { bookings, now, editingId },
-  )
+  ).filter((issue) => checkTime || issue.field === 'title')
 
   // A selection that became unavailable (time passed, or a refetch showed it taken) is reported
   // at once; other errors wait for the first submit.
   const selectionTaken =
-    !isAvailable(startOptions, draft.start) || !isAvailable(endOptions, draft.end)
+    checkTime && (!isAvailable(startOptions, draft.start) || !isAvailable(endOptions, draft.end))
   const errorFor = (...fields: IssueField[]): string | undefined =>
     submitted || selectionTaken
       ? issues.find((issue) => fields.includes(issue.field))?.message

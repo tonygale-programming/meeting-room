@@ -1,6 +1,12 @@
 import { useId, type Ref } from 'react'
 import { formatTimeRange, getDayStatus, parseDateKey } from '../../../domain/time'
-import type { Booking, BookingStatus, DateKey, TimeRange } from '../../../domain/types'
+import type {
+  Booking,
+  BookingPermissions,
+  BookingStatus,
+  DateKey,
+  TimeRange,
+} from '../../../domain/types'
 import { getAgendaItems, isWithin, type AgendaSelection } from '../agenda'
 import { useBookings } from '../hooks/useBookings'
 import styles from './Agenda.module.css'
@@ -15,6 +21,7 @@ type AgendaProps = {
   conflictId?: string
   onBook: (slot: TimeRange) => void
   onEdit: (booking: Booking) => void
+  onDelete: (booking: Booking) => void
 }
 
 const longDate = new Intl.DateTimeFormat('en-GB', {
@@ -92,6 +99,7 @@ function AgendaList({
   conflictId,
   onBook,
   onEdit,
+  onDelete,
 }: AgendaListProps) {
   const items = getAgendaItems({ date, bookings, now })
   const day = getDayStatus(date, now)
@@ -119,10 +127,11 @@ function AgendaList({
                 key={item.booking.id}
                 booking={item.booking}
                 status={item.status}
-                canEdit={item.permissions.canEdit}
+                permissions={item.permissions}
                 editing={selection?.kind === 'edit' && selection.bookingId === item.booking.id}
                 conflict={item.booking.id === conflictId}
                 onEdit={onEdit}
+                onDelete={onDelete}
               />
             ) : (
               <FreeSlotRow
@@ -149,13 +158,22 @@ const STATUS_DISPLAY: Record<BookingStatus, { label: string; className?: string 
 type BookingRowProps = {
   booking: Booking
   status: BookingStatus
-  canEdit: boolean
+  permissions: BookingPermissions
   editing: boolean
   conflict: boolean
   onEdit: (booking: Booking) => void
+  onDelete: (booking: Booking) => void
 }
 
-function BookingRow({ booking, status, canEdit, editing, conflict, onEdit }: BookingRowProps) {
+function BookingRow({
+  booking,
+  status,
+  permissions,
+  editing,
+  conflict,
+  onEdit,
+  onDelete,
+}: BookingRowProps) {
   const display = STATUS_DISPLAY[status]
   // Outside data may carry a blank title; show it like a missing one.
   const title = booking.title?.trim() || undefined
@@ -179,9 +197,14 @@ function BookingRow({ booking, status, canEdit, editing, conflict, onEdit }: Boo
         {conflict && <span className={styles.badge}>Just booked</span>}
         {editing && <span className={styles.badge}>Editing</span>}
         {display && <span className={styles.badge}>{display.label}</span>}
-        {canEdit && (
+        {permissions.canEdit && (
           <button type="button" aria-label={`Edit ${name}`} onClick={() => onEdit(booking)}>
             Edit
+          </button>
+        )}
+        {permissions.canDelete && (
+          <button type="button" aria-label={`Delete ${name}`} onClick={() => onDelete(booking)}>
+            Delete
           </button>
         )}
       </span>

@@ -1,9 +1,10 @@
-import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useId, useRef } from 'react'
 import type { Booking, DateKey } from '../../../domain/types'
 import { useMediaQuery } from '../hooks/useMediaQuery'
-import { DESKTOP_MEDIA_QUERY, type Draft, type PanelState } from '../panel'
+import { DESKTOP_MEDIA_QUERY, UNAVAILABLE_MESSAGE, type Draft, type PanelState } from '../panel'
 import { BookingForm } from './BookingForm'
 import styles from './BookingPanel.module.css'
+import { Dialog } from './Dialog'
 
 type BookingPanelProps = {
   state: PanelState
@@ -53,9 +54,9 @@ export function BookingPanel({ state, onClose, ...contentProps }: BookingPanelPr
   }
   if (state.mode === 'idle') return null
   return (
-    <DialogHost labelledBy={headingId} onClose={onClose}>
+    <Dialog labelledBy={headingId} className={styles.dialog} onClose={onClose}>
       {content}
-    </DialogHost>
+    </Dialog>
   )
 }
 
@@ -95,7 +96,7 @@ function PanelContent({
             date={date}
             now={now}
             bookings={bookings}
-            editingId={state.mode === 'edit' ? state.booking.id : undefined}
+            editing={state.mode === 'edit' ? state.booking : undefined}
             draft={state.draft}
             submitted={state.submitted}
             alert={state.alert}
@@ -113,13 +114,9 @@ function PanelContent({
   }
 }
 
-const UNAVAILABLE_TEXT = {
-  deleted: { heading: 'Booking deleted', message: 'This booking no longer exists.' },
-  // Neutral: a 403 doesn't say whether the booking is ongoing or has ended.
-  locked: {
-    heading: "Booking can't be edited",
-    message: 'This booking has already started, so it can no longer be edited.',
-  },
+const UNAVAILABLE_HEADING = {
+  deleted: 'Booking deleted',
+  locked: "Booking can't be edited",
 }
 
 type UnavailableProps = {
@@ -134,50 +131,17 @@ function Unavailable({ reason, headingId, onClose }: UnavailableProps) {
     closeRef.current?.focus()
   }, [reason])
 
-  const text = UNAVAILABLE_TEXT[reason]
   return (
     <>
       <h2 id={headingId} className={styles.heading}>
-        {text.heading}
+        {UNAVAILABLE_HEADING[reason]}
       </h2>
       <p role="alert" className={styles.text}>
-        {text.message}
+        {UNAVAILABLE_MESSAGE[reason]}
       </p>
       <button ref={closeRef} type="button" onClick={onClose}>
         Close
       </button>
     </>
-  )
-}
-
-type DialogHostProps = {
-  labelledBy: string
-  onClose: () => void
-  children: ReactNode
-}
-
-function DialogHost({ labelledBy, onClose, children }: DialogHostProps) {
-  const dialogRef = useRef<HTMLDialogElement>(null)
-
-  // A layout effect opens the dialog before the form's own effect moves focus into it.
-  useLayoutEffect(() => {
-    const dialog = dialogRef.current
-    dialog?.showModal()
-    return () => dialog?.close()
-  }, [])
-
-  return (
-    <dialog
-      ref={dialogRef}
-      aria-labelledby={labelledBy}
-      className={styles.dialog}
-      // Escape: close through the parent, which owns the state and restores focus.
-      onCancel={(event) => {
-        event.preventDefault()
-        onClose()
-      }}
-    >
-      {children}
-    </dialog>
   )
 }

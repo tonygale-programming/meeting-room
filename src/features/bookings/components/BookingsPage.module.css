@@ -31,6 +31,26 @@
   padding-top: var(--space-4);
 }
 
+/* A save or delete that failed after its form or dialog was closed. */
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-top: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-danger);
+  border-left-width: 4px;
+  border-radius: var(--radius);
+  background: var(--color-danger-soft);
+}
+
+.notice p {
+  flex: 1 1 16rem;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 /* Same breakpoint as DESKTOP_MEDIA_QUERY in panel.ts: the agenda and the booking panel side by side. */
 @media (min-width: 900px) {
   .layout {

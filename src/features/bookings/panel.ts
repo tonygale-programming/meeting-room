@@ -1,3 +1,4 @@
+import type { UpdateBookingRequest } from '../../api/bookingsApi'
 import { MAX_DURATION_MINUTES, MIN_DURATION_MINUTES } from '../../domain/constants'
 import { getEndOptions } from '../../domain/rules'
 import { minutesToTime, timeToMinutes } from '../../domain/time'
@@ -31,6 +32,15 @@ export type PanelState =
   | ({ mode: 'edit'; booking: Booking } & FormState)
   | { mode: 'unavailable'; reason: 'deleted' | 'locked' }
 
+/** Why a booking can't be edited: shown in the panel, or on the page if the form was closed. */
+export const UNAVAILABLE_MESSAGE = {
+  deleted: 'This booking no longer exists.',
+  // Neutral: a 403 doesn't say whether the booking is ongoing or has ended.
+  locked: 'This booking has already started, so it can no longer be edited.',
+}
+
+export const DELETE_ENDED_MESSAGE = "This booking has already ended, so it can't be deleted."
+
 export function draftFromSlot(slot: TimeRange, title = ''): Draft {
   const start = timeToMinutes(slot.start)
   const end = Math.min(start + DEFAULT_DURATION_MINUTES, timeToMinutes(slot.end))
@@ -39,6 +49,24 @@ export function draftFromSlot(slot: TimeRange, title = ''): Draft {
 
 export function draftFromBooking(booking: Booking): Draft {
   return { start: booking.start, end: booking.end, title: booking.title ?? '' }
+}
+
+export function isTimeChanged(booking: Booking, draft: Draft): boolean {
+  return draft.start !== booking.start || draft.end !== booking.end
+}
+
+/**
+ * What the user changed since the form opened. Only this is sent, so saving a title can't undo a
+ * move made in another tab (and the other way round). Start and end go together: mixed with
+ * someone else's edit, one of them alone could make a range nobody chose.
+ */
+export function changedFields(booking: Booking, draft: Draft): UpdateBookingRequest {
+  const title = draft.title.trim()
+  return {
+    ...(isTimeChanged(booking, draft) ? { start: draft.start, end: draft.end } : {}),
+    // An empty title clears it.
+    ...(title === (booking.title ?? '').trim() ? {} : { title }),
+  }
 }
 
 /**

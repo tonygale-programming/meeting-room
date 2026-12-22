@@ -90,6 +90,17 @@ button[data-variant='primary']:hover {
   background: var(--color-accent-strong);
 }
 
+button[data-variant='danger'] {
+  border-color: var(--color-danger);
+  background: var(--color-danger);
+  color: var(--color-on-accent);
+  font-weight: 600;
+}
+
+button[data-variant='danger']:hover {
+  background: #991b1b;
+}
+
 button:disabled,
 button[aria-disabled='true'] {
   cursor: not-allowed;

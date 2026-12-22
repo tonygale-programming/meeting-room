@@ -17,9 +17,10 @@ Each step ends with a brief overview, then a pause for the user's review and com
 | 2.5 | UI design discussion with the user (no code)                                                                                                           | Done     |
 | 3   | Date navigation + agenda list with loading/empty/error states                                                                                          | Done     |
 | 4   | Booking panel (aside/dialog hosts, `useMediaQuery` + `matchMedia` stub), form, validation, server errors, 409                                          | Done     |
-| 5   | Delete with confirmation (ongoing = delete only, ended = read-only)                                                                                    | **Next** |
-| 6   | Integration tests (RTL + MSW): list states, create, 409 keeps input and refreshes, edit self-overlap, permissions, and the cases from the UI decisions | To do    |
+| 5   | Delete with confirmation (ongoing = delete only, ended = read-only)                                                                                    | Done     |
+| 6   | Integration tests (RTL + MSW): list states, create, 409 keeps input and refreshes, edit self-overlap, permissions, and the cases from the UI decisions | **Next** |
 | 7   | Responsive and a11y pass: labels, aria-describedby, aria-live, focus, keyboard                                                                         | To do    |
+| 7.5 | Demo controls, only with `?demo=true` (see Step 7.5 scope)                                                                                             | To do    |
 | 8   | README and deploy                                                                                                                                      | To do    |
 
 ## UI decisions (agreed in step 2.5)
@@ -28,8 +29,8 @@ Each step ends with a brief overview, then a pause for the user's review and com
 
 **Panel state** (discriminated union):
 
-- `idle`: a hint and "+ New booking". On a past day: "Past date: read-only". If no time is left today: "No free time left today".
-- `create` / `edit`: the form. `BookingPanel` owns the draft (`start`, `end`, `title`), the `submitted` flag and the mutation hooks, so crossing the breakpoint loses nothing.
+- `idle`: a hint ("New booking" is in the page header). On a past day: "Past date: read-only". If no time is left today: "No free time left today".
+- `create` / `edit`: the form. `BookingsPage` owns the draft (`start`, `end`, `title`), the `submitted` flag and the mutation hooks, so crossing the breakpoint loses nothing.
 - `unavailable`: `deleted` after a 404 on edit; `locked` after a 403 on edit, or when the derived permission is lost. Both have a Close button.
 - Changing the date resets the panel to `idle`.
 
@@ -37,7 +38,7 @@ Each step ends with a brief overview, then a pause for the user's review and com
 
 - Booking rows show a text status badge ("In progress", "Ended") and actions from `getBookingPermissions`. Accessible names include the booking ("Edit Design review, 11:00–12:30").
 - The row being booked or edited is tagged "Selected" or "Editing"; after a 409, the conflicting row is tagged "Just booked".
-- "Book" pre-fills start = slot start and end = min(start + 60 min, slot end), and "+ New" does the same with the first free slot.
+- "Book" pre-fills start = slot start and end = min(start + 60 min, slot end), and "New booking" does the same with the first free slot.
 - While a new booking is open, "Book" changes only the times: it keeps the title and clears the 409 alert.
 
 **Form:**
@@ -52,13 +53,14 @@ Each step ends with a brief overview, then a pause for the user's review and com
 - 404: on edit, the panel goes to `unavailable/deleted`; on delete, it counts as success.
 - 403: refetch. On edit, the panel goes to `unavailable/locked`; on delete, an alert says the booking has ended. No retry hint.
 - 400, 500 and NETWORK: an alert in the form with the values kept. Only 500 and NETWORK get a retry hint.
+- If the form or dialog was closed before the failure arrived, a page-level alert shows it instead.
 
 **Delete:** a confirm `<dialog>`. For an ongoing booking the copy says it frees the rest of the slot. If the deleted booking was open in the panel, the panel goes back to `idle`.
 
 **Focus and announcements:**
 
 - Opening the form focuses the start select. Cancel and Esc return focus to the trigger.
-- After a save, focus goes to the saved row; after a delete, to the next row, or to the day heading if the day is empty.
+- After a save, focus goes to the saved row; after a delete, to the next booking row, else the previous one, else the day heading.
 - One `role="status"` region announces each result.
 
 **List states:**
@@ -72,7 +74,17 @@ Each step ends with a brief overview, then a pause for the user's review and com
 
 **Demo controls:** a `<details>` panel in the bottom-left corner on desktop, at the end of the page on mobile.
 
-**Extra step 6 tests:** after a 409, "Book" keeps the title; crossing the breakpoint keeps the draft; a 403 on edit shows `locked`; one test covers the mobile dialog host.
+**Extra step 6 tests** (all written in step 4): after a 409, "Book" keeps the title; crossing the breakpoint keeps the draft; a 403 on edit shows `locked`; one test covers the mobile dialog host.
+
+**What is left for step 6:** every case in its row is already covered by the tests written in steps 3–5, so it is now a check for gaps.
+
+## Step 7.5 scope
+
+- Available only with `?demo=true`: without it, nothing is rendered and the panel's code is not loaded. It is also absent with `VITE_API_MOCKING=disabled`.
+- Lets a reviewer trigger a 409 without a second tab: a "simulate concurrent booking" switch for the next valid create or edit, which turns itself off after firing.
+- Already built in step 2: `demoState` (with `subscribe`, for `useSyncExternalStore`), the conflict logic in the handlers, and `resetDemoData()`. Missing: the `DemoControls` panel in `mocks/demo/` and its lazy render in `app/`.
+- A "Reset demo data" button (agreed): calls `resetDemoData()`, then refreshes the bookings, so the agenda shows the fresh data at once.
+- The README (step 8) should link to the demo with `?demo=true`.
 
 ## Step 3 notes
 
@@ -90,7 +102,6 @@ Each step ends with a brief overview, then a pause for the user's review and com
   - nothing extra on past days, which already show the read-only note.
 - A failed background refetch keeps the list and shows an alert with Retry ("may be out of date"). The day heading is a polite live region.
 - oxlint `jsx-a11y/prefer-tag-over-role` is off: `role="status"` is announced more reliably than `<output>` (VoiceOver).
-- The panel column (two-pane grid) arrives in step 4 with the form; the page is a single column for now.
 - The step 3 review findings (date typing, offline, calendar edges, mobile header height, minor rendering issues) are fixed, with regression tests. Re-checked in headless Chrome 159: date typing digit by digit works (partial years send no request), offline shows an error and recovers on reconnect, and the mobile header is 157 px at 375×667 ("Today" wraps only below 360 px). Safari, Firefox and screen readers are not checked yet (step 7).
 
 ## Step 4 notes
@@ -112,7 +123,7 @@ Each step ends with a brief overview, then a pause for the user's review and com
   - the submit button uses `aria-disabled` while saving.
 - Tests:
   - `src/test/viewport.ts` (a `matchMedia` stub with a settable width) and a `<dialog>` polyfill in `setup.ts`;
-  - 15 integration tests in `BookingPanel.test.tsx` and 5 unit tests in `panel.test.ts`.
+  - integration tests in `BookingPanel.test.tsx` and unit tests in `panel.test.ts`.
 - `/review-step 4` fixes, each with a regression test:
   - the edit panel checks permissions on the list's copy of the booking (another client may have moved it);
   - the locked text is neutral ("This booking has already started…"), since a 403 doesn't say if it is ongoing or ended;
@@ -120,11 +131,36 @@ Each step ends with a brief overview, then a pause for the user's review and com
   - "Saving…" belongs to the form session that sent the save (`savingSession`), so a closed form's save never blocks the next form, and one save finishing doesn't clear another's pending state;
   - an edited booking's own (possibly off-grid) start and end are offered again; changing the start keeps an off-grid duration (13:10–14:00 moved to 14:15 ends at 15:05);
   - "Today" while on today keeps the form open.
-- **Not checked in a real browser yet:** the dialog's top layer and backdrop, Escape inside native selects, and the two-pane layout. Run `/review-step 4` in a new session.
+- **Not checked in a real browser yet:** Escape inside an open native select. (The dialogs, the two-pane layout and crossing the breakpoint were checked in Chrome in step 5.)
 
-## Not yet in the browser
+## Step 5 notes
 
-- The MSW worker hasn't run in a real browser yet (the App doesn't call the API). Check it in step 3, and check `npm run preview` before the deploy.
+- Rows show "Delete" when `getBookingPermissions` allows it (upcoming and ongoing). Delete lives only in the agenda row, not in the edit form.
+- `DeleteDialog`: a centred modal `<dialog>` at every width. Cancel is focused first. The ongoing copy says "Deleting it ends the booking now and frees the room until {end}". While deleting, the button reads "Deleting…" (`aria-disabled`, keeps focus) and Cancel reads "Close".
+  - A 403, or a booking that ends while the dialog is open (derived from the list's copy and `now`), shows "This booking has already ended, so it can't be deleted.", removes Delete and focuses Close.
+  - 500/NETWORK: an alert in the dialog; Delete stays available to retry.
+- `useDeleteBooking`: 404 counts as success. On success the booking leaves the day's cache at once, then the day refreshes; after a 403 the delete stays pending until the list is fresh; other errors show at once.
+- `BookingsPage`: deleting the booking open in the edit panel returns the panel to `idle`, and each result is announced ("Booking deleted, 14:00–15:00."). After a delete, focus goes to the next booking row, else the previous one, else the day heading. Cancel and Escape return focus to the row's Delete button, or to the row if that button is gone.
+- `Dialog.tsx`: the native `<dialog>` host, extracted from `BookingPanel` and shared by both dialogs. New `danger` button variant in `global.css`.
+- Tests: `DeleteDialog.test.tsx`; the existing row-text assertions now include "Delete".
+- Checked in headless Chrome 159 (a CDP script against the dev server): keyboard open, Escape and confirm, with focus returning to the trigger and moving to the next row; the ongoing copy; a 404 while the dialog is open; mobile at 375 px (the dialog fits, 44 px buttons, Escape). jsdom can't simulate Escape on a native dialog, so only the browser check covers it.
+- `/review-step 5` fixes, each with a regression test (the overflow fixes were checked in headless Chrome at 320, 375 and 1280 px, since jsdom has no layout):
+  - deleting the booking open in the form ends that form session, and a late answer to its save is ignored, so it can't reopen the panel, move focus or announce "updated";
+  - a late successful PATCH can't bring a deleted booking back: an edit only replaces its booking in the cache, never adds it. Before, it stayed in the list if the refetch failed;
+  - a save or delete that fails after its form or dialog was closed (also by changing the date) shows a page-level alert that names the booking and its day. It stays until dismissed, or until that booking is saved or deleted;
+  - the delete announcement uses the list's copy of the booking, as shown in the dialog;
+  - 500/NETWORK/400 errors on save and delete show at once; only 409/403/404 wait for the list refresh;
+  - long unbroken titles wrap in the delete dialog, the 409 alert and the overlap field error.
+- An edit sends only what the user changed since the form opened (`changedFields` in `panel.ts`). Before, saving a title also sent the old time and undid a move made in another tab. Start and end are sent together if either changed, so two edits can't combine into a range nobody chose. If both tabs change the same field, the last save wins. Checked in two Chrome tabs.
+  - The form checks only what it will send: while the time is untouched, its rules are skipped, so a title can be saved even if another client moved the booking and the old time was taken or has passed. The old time keeps its "(unavailable)" label, without an error. The permission check (on the list's copy) and the server's validation still apply.
+- For step 7:
+  - closing the delete dialog early, then the delete succeeding, drops focus to `<body>` (the row's Delete button disappears);
+  - the page-level alert is at the top of the page, so on mobile it can be scrolled out of view, or hidden behind another open form until that closes.
+  - focus return uses `document.activeElement` at open time. Safari doesn't focus a button on click, so focus would return to `<body>` (the form's trigger has the same issue).
+
+## Production build
+
+- The mock API and the edit flow work in Chrome with `npm run preview` (checked in step 5). Repeat a quick check on the deployed demo (step 8).
 
 ## Deferred (minor findings from the step 2 review)
 

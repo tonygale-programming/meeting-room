@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Booking } from '../../domain/types'
-import { changeStart, draftFromSlot } from './panel'
+import { changedFields, changeStart, draftFromBooking, draftFromSlot } from './panel'
 
 const DATE = '2026-03-11'
 const booking = (id: string, start: string, end: string): Booking => ({
@@ -24,6 +24,28 @@ describe('draftFromSlot', () => {
       start: '17:15',
       end: '18:00',
       title: 'Retro',
+    })
+  })
+})
+
+describe('changedFields', () => {
+  const planning: Booking = { ...booking('p', '14:00', '15:00'), title: 'Planning' }
+  const draft = draftFromBooking(planning)
+
+  it('is empty when nothing changed, ignoring spaces around the title', () => {
+    expect(changedFields(planning, { ...draft, title: ' Planning ' })).toEqual({})
+    expect(changedFields(booking('p', '14:00', '15:00'), { ...draft, title: '' })).toEqual({})
+  })
+
+  it('leaves out the time when only the title changed', () => {
+    expect(changedFields(planning, { ...draft, title: 'Roadmap' })).toEqual({ title: 'Roadmap' })
+    expect(changedFields(planning, { ...draft, title: ' ' })).toEqual({ title: '' })
+  })
+
+  it('sends start and end together when either changed, without the title', () => {
+    expect(changedFields(planning, { ...draft, end: '15:30' })).toEqual({
+      start: '14:00',
+      end: '15:30',
     })
   })
 })
