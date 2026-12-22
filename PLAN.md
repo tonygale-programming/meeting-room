@@ -18,8 +18,8 @@ Each step ends with a brief overview, then a pause for the user's review and com
 | 3   | Date navigation + agenda list with loading/empty/error states                                                                                          | Done     |
 | 4   | Booking panel (aside/dialog hosts, `useMediaQuery` + `matchMedia` stub), form, validation, server errors, 409                                          | Done     |
 | 5   | Delete with confirmation (ongoing = delete only, ended = read-only)                                                                                    | Done     |
-| 6   | Integration tests (RTL + MSW): list states, create, 409 keeps input and refreshes, edit self-overlap, permissions, and the cases from the UI decisions | **Next** |
-| 7   | Responsive and a11y pass: labels, aria-describedby, aria-live, focus, keyboard                                                                         | To do    |
+| 6   | Integration tests (RTL + MSW): list states, create, 409 keeps input and refreshes, edit self-overlap, permissions, and the cases from the UI decisions | Done     |
+| 7   | Responsive and a11y pass: labels, aria-describedby, aria-live, focus, keyboard                                                                         | **Next** |
 | 7.5 | Demo controls, only with `?demo=true` (see Step 7.5 scope)                                                                                             | To do    |
 | 8   | README and deploy                                                                                                                                      | To do    |
 
@@ -75,8 +75,6 @@ Each step ends with a brief overview, then a pause for the user's review and com
 **Demo controls:** a `<details>` panel in the bottom-left corner on desktop, at the end of the page on mobile.
 
 **Extra step 6 tests** (all written in step 4): after a 409, "Book" keeps the title; crossing the breakpoint keeps the draft; a 403 on edit shows `locked`; one test covers the mobile dialog host.
-
-**What is left for step 6:** every case in its row is already covered by the tests written in steps 3–5, so it is now a check for gaps.
 
 ## Step 7.5 scope
 
@@ -157,6 +155,19 @@ Each step ends with a brief overview, then a pause for the user's review and com
   - closing the delete dialog early, then the delete succeeding, drops focus to `<body>` (the row's Delete button disappears);
   - the page-level alert is at the top of the page, so on mobile it can be scrolled out of view, or hidden behind another open form until that closes.
   - focus return uses `document.activeElement` at open time. Safari doesn't focus a button on click, so focus would return to `<body>` (the form's trigger has the same issue).
+
+## Step 6 notes
+
+- The cases in the step's row were already covered by steps 3–5, so this was a gap check against the business rules and the UI decisions. Only tests changed.
+- Added to `BookingPanel.test.tsx`:
+  - a 409 on edit (a real overlap from another client): the changes are kept, the list refreshes, and another time can be saved;
+  - past and taken times are disabled in the rendered selects;
+  - a start that passes while the form is open is flagged and not submitted;
+  - submitting again while saving sends one request;
+  - the server-error test now covers a 400, a 500 and a lost connection, and saving again after each.
+- `BookingsPage.test.tsx`: the navigation test also checks that a past day has no "New booking" button.
+- Each behaviour was broken on purpose in a scratch copy, and the tests failed every time.
+- jsdom can't check layout, Escape on native dialogs or real focus order: that stays with step 7.
 
 ## Production build
 

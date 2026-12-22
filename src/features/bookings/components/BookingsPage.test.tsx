@@ -215,9 +215,12 @@ describe('day navigation', () => {
     expect(dayHeading()).toHaveTextContent('Monday, 9 March 2026')
     expect(screen.getByText('This day is in the past. Its bookings are read-only.')).toBeVisible()
     expect(await agendaRows()).toEqual(['10:00–11:00Yesterday meetingEnded'])
+    expect(screen.queryByRole('button', { name: 'New booking' })).not.toBeInTheDocument()
+    expect(screen.getByText('Past date: read-only.')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Today' }))
     expect(dayHeading()).toHaveTextContent('Tuesday, 10 March 2026')
+    expect(screen.getByRole('button', { name: 'New booking' })).toBeInTheDocument()
   })
 
   it('picks a day typed into a cleared date input', async () => {

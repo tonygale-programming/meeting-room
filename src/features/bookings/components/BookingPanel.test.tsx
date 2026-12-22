@@ -90,6 +90,62 @@ describe('creating a booking', () => {
     expect(end).toHaveValue('14:00')
   })
 
+  it('disables past and taken times in the pickers', async () => {
+    const { form } = await openBooking('11:00–14:00')
+    const option = (label: string, name: string) =>
+      within(within(form).getByLabelText(label)).getByRole('option', { name })
+
+    expect(option('Start', '09:00')).toBeDisabled() // past
+    expect(option('Start', '10:30')).toBeDisabled() // Design review
+    expect(option('Start', '13:30')).toBeEnabled()
+    expect(option('Start', '13:45')).toBeDisabled() // 15 minutes before Planning: too short
+    expect(option('Start', '14:00')).toBeDisabled() // Planning
+    expect(option('Start', '15:00')).toBeEnabled() // touches Planning
+    expect(option('End', '11:30')).toBeEnabled()
+    expect(option('End', '13:00')).toBeEnabled() // exactly 2 h
+  })
+
+  it('flags a start that passes while the form is open, and does not submit it', async () => {
+    setFakeNow(new Date(2026, 2, 10, 10, 59, 30))
+    const { user, form } = await openBooking('11:00–14:00')
+    const start = within(form).getByLabelText('Start')
+    expect(start).not.toHaveAttribute('aria-invalid')
+
+    await act(() => vi.advanceTimersByTimeAsync(30_000)) // 11:00
+
+    expect(start).toHaveDisplayValue('11:00 (unavailable)')
+    expect(start).toHaveAttribute('aria-invalid', 'true')
+    expect(start).toHaveAccessibleDescription('This start time has already passed.')
+
+    await user.click(within(form).getByRole('button', { name: 'Create booking' }))
+    expect(start).toHaveFocus()
+    expect(testStore.list(TODAY)).toHaveLength(2) // nothing was created
+  })
+
+  it('sends one request however often the form is submitted while saving', async () => {
+    const save = gate()
+    let requests = 0
+    server.use(
+      http.post('*/api/bookings', () => {
+        requests += 1
+        return save.opened // then the mock server answers
+      }),
+    )
+    const { user, form } = await openBooking('11:00–14:00')
+    const submit = within(form).getByRole('button', { name: 'Create booking' })
+
+    await user.click(submit)
+    expect(submit).toHaveAccessibleName('Saving…')
+    expect(submit).toHaveAttribute('aria-disabled', 'true')
+    expect(submit).toHaveFocus()
+    await user.click(submit)
+    await user.type(within(form).getByLabelText(/Title/), '{Enter}')
+
+    save.open()
+    expect(await screen.findByText('Booking created, 11:00–12:00.')).toBeInTheDocument()
+    expect(requests).toBe(1)
+  })
+
   it('flags a selection that a refetch shows as taken, and does not submit it', async () => {
     const { user, form, queryClient } = await openBooking('11:00–14:00')
 
@@ -141,32 +197,46 @@ describe('creating a booking', () => {
     expect(await screen.findByText('Booking created, 16:00–17:00.')).toBeInTheDocument()
   })
 
-  it('shows a server error in the form and keeps the input', async () => {
-    server.use(
-      http.post(
-        '*/api/bookings',
-        () =>
-          HttpResponse.json(
-            {
-              error: {
-                code: 'INTERNAL',
-                message: 'Something went wrong on the server. Please try again.',
-              },
-            },
-            { status: 500 },
-          ),
-        { once: true },
-      ),
-    )
+  it.each([
+    {
+      failure: 'a 500',
+      respond: () =>
+        HttpResponse.json(
+          { error: { code: 'INTERNAL', message: 'Server error.' } },
+          { status: 500 },
+        ),
+      message: 'Server error.',
+    },
+    {
+      // E.g. the server's clock is ahead of the browser's.
+      failure: 'a 400',
+      respond: () =>
+        HttpResponse.json(
+          { error: { code: 'VALIDATION', message: 'This start time has already passed.' } },
+          { status: 400 },
+        ),
+      message: 'This start time has already passed.',
+    },
+    {
+      failure: 'a lost connection',
+      respond: () => HttpResponse.error(),
+      message: "Couldn't reach the server.",
+    },
+  ])('shows $failure in the form, keeps the input and can save again', async (testCase) => {
+    server.use(http.post('*/api/bookings', testCase.respond, { once: true }))
     const { user, form } = await openBooking('11:00–14:00')
+    await user.selectOptions(within(form).getByLabelText('End'), '12:30')
     await user.type(within(form).getByLabelText(/Title/), 'Retro')
 
     await user.click(within(form).getByRole('button', { name: 'Create booking' }))
 
-    expect(await within(form).findByRole('alert')).toHaveTextContent(
-      'Something went wrong on the server. Please try again.',
-    )
+    expect(await within(form).findByRole('alert')).toHaveTextContent(testCase.message)
+    expect(within(form).getByLabelText('Start')).toHaveValue('11:00')
+    expect(within(form).getByLabelText('End')).toHaveValue('12:30')
     expect(within(form).getByLabelText(/Title/)).toHaveValue('Retro')
+
+    await user.click(within(form).getByRole('button', { name: 'Create booking' }))
+    expect(await screen.findByText('Booking created, 11:00–12:30.')).toBeInTheDocument()
   })
 
   it('shows the new booking even if the refresh after saving fails', async () => {
@@ -324,6 +394,44 @@ describe('editing a booking', () => {
 
     expect(await screen.findByText('Booking updated, 14:00–15:30.')).toBeInTheDocument()
     expect(await agendaRows()).toContain('14:00–15:30PlanningEditDelete')
+  })
+
+  it('on a 409, keeps the changes, refreshes the list and can save another time', async () => {
+    const { user, form } = await openEdit()
+    await user.selectOptions(within(form).getByLabelText('End'), '16:00')
+    const title = within(form).getByLabelText(/Title/)
+    await user.clear(title)
+    await user.type(title, 'Roadmap')
+    // Another client books 15:30 after this list was loaded.
+    testStore.save({
+      id: 'other',
+      date: TODAY,
+      start: '15:30',
+      end: '16:30',
+      title: 'Another team',
+    })
+
+    await user.click(within(form).getByRole('button', { name: 'Save changes' }))
+
+    expect(await within(form).findByRole('alert')).toHaveTextContent(
+      "Someone just booked 15:30–16:30 ('Another team'). Choose another time.",
+    )
+    expect(title).toHaveValue('Roadmap')
+    expect(within(form).getByLabelText('Start')).toHaveValue('14:00')
+    expect(within(form).getByLabelText('Start')).toHaveFocus()
+    expect(within(form).getByLabelText('End')).toHaveDisplayValue('16:00 (unavailable)')
+    expect(await agendaRows()).toEqual(
+      expect.arrayContaining([
+        '14:00–15:00PlanningEditingEditDelete',
+        '15:30–16:30Another teamJust bookedEditDelete',
+      ]),
+    )
+    expect(testStore.get(PLANNING.id)).toEqual(PLANNING)
+
+    await user.selectOptions(within(form).getByLabelText('End'), '15:30')
+    await user.click(within(form).getByRole('button', { name: 'Save changes' }))
+    expect(await screen.findByText('Booking updated, 14:00–15:30.')).toBeInTheDocument()
+    expect(testStore.get(PLANNING.id)).toEqual({ ...PLANNING, end: '15:30', title: 'Roadmap' })
   })
 
   it('keeps a time that another tab changed when only the title was edited', async () => {
