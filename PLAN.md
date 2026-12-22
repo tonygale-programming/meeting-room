@@ -16,8 +16,8 @@ Each step ends with a brief overview, then a pause for the user's review and com
 | 2   | API layer + MSW mock server (stores, handlers, seed, demo state) + review fixes                                                                        | Done     |
 | 2.5 | UI design discussion with the user (no code)                                                                                                           | Done     |
 | 3   | Date navigation + agenda list with loading/empty/error states                                                                                          | Done     |
-| 4   | Booking panel (aside/dialog hosts, `useMediaQuery` + `matchMedia` stub), form, validation, server errors, 409                                          | **Next** |
-| 5   | Delete with confirmation (ongoing = delete only, ended = read-only)                                                                                    | To do    |
+| 4   | Booking panel (aside/dialog hosts, `useMediaQuery` + `matchMedia` stub), form, validation, server errors, 409                                          | Done     |
+| 5   | Delete with confirmation (ongoing = delete only, ended = read-only)                                                                                    | **Next** |
 | 6   | Integration tests (RTL + MSW): list states, create, 409 keeps input and refreshes, edit self-overlap, permissions, and the cases from the UI decisions | To do    |
 | 7   | Responsive and a11y pass: labels, aria-describedby, aria-live, focus, keyboard                                                                         | To do    |
 | 8   | README and deploy                                                                                                                                      | To do    |
@@ -42,7 +42,7 @@ Each step ends with a brief overview, then a pause for the user's review and com
 
 **Form:**
 
-- Start and end `<select>`s in a "Time" fieldset; unavailable options are disabled. A selected option that becomes taken stays visible as "(taken)" and shows a field error.
+- Start and end `<select>`s in a "Time" fieldset; unavailable options are disabled. A selected option that becomes unavailable stays visible as "(unavailable)" and shows a field error.
 - When the start changes, the end keeps the duration if that end is still available, otherwise it moves to the first available end.
 - Errors appear on the first submit and update live after it. `time` issues go under the fieldset. Focus moves to the first invalid field.
 
@@ -92,6 +92,35 @@ Each step ends with a brief overview, then a pause for the user's review and com
 - oxlint `jsx-a11y/prefer-tag-over-role` is off: `role="status"` is announced more reliably than `<output>` (VoiceOver).
 - The panel column (two-pane grid) arrives in step 4 with the form; the page is a single column for now.
 - The step 3 review findings (date typing, offline, calendar edges, mobile header height, minor rendering issues) are fixed, with regression tests. Re-checked in headless Chrome 159: date typing digit by digit works (partial years send no request), offline shows an error and recovers on reconnect, and the mobile header is 157 px at 375×667 ("Today" wraps only below 360 px). Safari, Firefox and screen readers are not checked yet (step 7).
+
+## Step 4 notes
+
+- `features/bookings/panel.ts`:
+  - the `PanelState` union (idle / create / edit / unavailable);
+  - `Draft`, `FormAlert`, `DESKTOP_MEDIA_QUERY`;
+  - `draftFromSlot` (60 min, capped) and `changeStart` (keeps the duration if that end is available, otherwise the first available end).
+- `BookingsPage` owns all panel state (draft, submitted, alert, conflict id, announcement, focus), so swapping the aside for the dialog loses nothing.
+  - Each opening of the form gets a `session` number, so a late server answer can't change a newer form or reopen a closed one.
+  - Focus targets are kept in a ref and applied after the next render.
+- `useSaveBooking` wraps create/update in one mutation and turns `ApiError` into a `SaveResult` (saved / conflict / not-found / forbidden / failed), so components never see HTTP.
+  - On success, the saved booking goes into the day's cache at once (so it shows even if the refresh fails), then the day is refreshed in the background. After an error (409/403/404), the save stays pending until the list is fresh.
+- `BookingPanel`: a sticky `<aside>` on desktop, a full-screen `<dialog>` on mobile (`showModal` in a layout effect, so the form's focus effect runs after it). Escape cancels in both.
+- Locked state is derived during render from `getBookingPermissions`, not synced.
+- Changes from the agreed design:
+  - "New booking" sits in the page header at every width, not in the idle panel (one button instead of two on desktop);
+  - the option label says "(unavailable)" instead of "(taken)";
+  - the submit button uses `aria-disabled` while saving.
+- Tests:
+  - `src/test/viewport.ts` (a `matchMedia` stub with a settable width) and a `<dialog>` polyfill in `setup.ts`;
+  - 15 integration tests in `BookingPanel.test.tsx` and 5 unit tests in `panel.test.ts`.
+- `/review-step 4` fixes, each with a regression test:
+  - the edit panel checks permissions on the list's copy of the booking (another client may have moved it);
+  - the locked text is neutral ("This booking has already started…"), since a 403 doesn't say if it is ongoing or ended;
+  - fields are locked while saving (selects `disabled`, title `readOnly`), and Cancel reads "Close", because closing doesn't stop the request;
+  - "Saving…" belongs to the form session that sent the save (`savingSession`), so a closed form's save never blocks the next form, and one save finishing doesn't clear another's pending state;
+  - an edited booking's own (possibly off-grid) start and end are offered again; changing the start keeps an off-grid duration (13:10–14:00 moved to 14:15 ends at 15:05);
+  - "Today" while on today keeps the form open.
+- **Not checked in a real browser yet:** the dialog's top layer and backdrop, Escape inside native selects, and the two-pane layout. Run `/review-step 4` in a new session.
 
 ## Not yet in the browser
 

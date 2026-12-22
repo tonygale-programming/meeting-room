@@ -33,15 +33,19 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-/** Each agenda row's text, e.g. "10:00–11:00Design reviewIn progress". */
+/** The agenda section, named by its date heading. */
+const agenda = () => screen.getByRole('region', { name: /\d{4}$/ })
+
+/** Each agenda row's text, e.g. "10:00–11:00Design reviewIn progress" or "11:00–14:00FreeBook". */
 async function agendaRows(): Promise<string[]> {
-  const list = await screen.findByRole('list')
+  const list = await within(agenda()).findByRole('list')
   return within(list)
     .getAllByRole('listitem')
     .map((item) => item.textContent ?? '')
 }
 
-const dayHeading = () => screen.getByRole('heading', { level: 2 })
+const dayHeading = () => within(agenda()).getByRole('heading', { level: 2 })
+const findInAgenda = (text: string) => within(agenda()).findByText(text)
 
 describe('agenda', () => {
   it('shows a loading state, then bookings and free slots in time order', async () => {
@@ -58,9 +62,9 @@ describe('agenda', () => {
     expect(await agendaRows()).toEqual([
       '09:00–09:30StandupEnded',
       '10:00–11:00Design reviewIn progress',
-      '11:00–14:00Free',
-      '14:00–15:00Untitled',
-      '15:00–18:00Free',
+      '11:00–14:00FreeBook',
+      '14:00–15:00UntitledEdit',
+      '15:00–18:00FreeBook',
     ])
     expect(screen.queryByText('Loading bookings…')).not.toBeInTheDocument()
   })
@@ -79,29 +83,29 @@ describe('agenda', () => {
     setFakeNow(new Date(2026, 2, 10, 9, 29, 30))
     testStore.reset([booking(TODAY, '09:00', '09:30', 'Standup')])
     renderWithProviders(<BookingsPage />)
-    expect(await agendaRows()).toEqual(['09:00–09:30StandupIn progress', '09:30–18:00Free'])
+    expect(await agendaRows()).toEqual(['09:00–09:30StandupIn progress', '09:30–18:00FreeBook'])
 
     // useNow ticks at exactly 09:30:00; at 09:30:30 the server rejects a 09:30 start too.
     await act(() => vi.advanceTimersByTimeAsync(60_000))
 
-    expect(await agendaRows()).toEqual(['09:00–09:30StandupEnded', '09:45–18:00Free'])
+    expect(await agendaRows()).toEqual(['09:00–09:30StandupEnded', '09:45–18:00FreeBook'])
   })
 
   it('shows the empty state with the time still free today', async () => {
     renderWithProviders(<BookingsPage />)
 
-    expect(await screen.findByText('No bookings for this day.')).toBeInTheDocument()
+    expect(await findInAgenda('No bookings for this day.')).toBeInTheDocument()
     // Not 09:00: that time has passed.
-    expect(await agendaRows()).toEqual(['10:30–18:00Free'])
+    expect(await agendaRows()).toEqual(['10:30–18:00FreeBook'])
   })
 
   it('says when no free time is left today, with or without bookings', async () => {
     setFakeNow(new Date(2026, 2, 10, 17, 45))
     renderWithProviders(<BookingsPage />)
 
-    expect(await screen.findByText('No free time left today.')).toBeInTheDocument()
-    expect(screen.queryByText('No bookings for this day.')).not.toBeInTheDocument()
-    expect(screen.queryByRole('list')).not.toBeInTheDocument()
+    expect(await findInAgenda('No free time left today.')).toBeInTheDocument()
+    expect(within(agenda()).queryByText('No bookings for this day.')).not.toBeInTheDocument()
+    expect(within(agenda()).queryByRole('list')).not.toBeInTheDocument()
   })
 
   it('says when no free time is left, although the day has bookings', async () => {
@@ -117,11 +121,11 @@ describe('agenda', () => {
     ])
     const { user } = renderWithProviders(<BookingsPage />)
 
-    expect(await screen.findByText('No free time left today.')).toBeInTheDocument()
-    expect(await agendaRows()).toEqual(['15:00–17:00WorkshopIn progress', '17:00–17:40Wrap-up'])
+    expect(await findInAgenda('No free time left today.')).toBeInTheDocument()
+    expect(await agendaRows()).toEqual(['15:00–17:00WorkshopIn progress', '17:00–17:40Wrap-upEdit'])
 
     await user.click(screen.getByRole('button', { name: 'Next day' }))
-    expect(await screen.findByText('No free time left on this day.')).toBeInTheDocument()
+    expect(await findInAgenda('No free time left on this day.')).toBeInTheDocument()
   })
 })
 
@@ -137,14 +141,14 @@ describe('errors and recovery', () => {
 
     await user.click(screen.getByRole('button', { name: 'Retry' }))
 
-    expect(await agendaRows()).toContain('14:00–15:00Planning')
+    expect(await agendaRows()).toContain('14:00–15:00PlanningEdit')
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('keeps the list when a background refresh fails, and retries', async () => {
     testStore.reset([booking(TODAY, '14:00', '15:00', 'Planning')])
     const { user, queryClient } = renderWithProviders(<BookingsPage />)
-    expect(await agendaRows()).toContain('14:00–15:00Planning')
+    expect(await agendaRows()).toContain('14:00–15:00PlanningEdit')
 
     server.use(http.get('*/api/bookings', serverError, { once: true }))
     testStore.reset([
@@ -156,7 +160,7 @@ describe('errors and recovery', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       "Couldn't refresh the bookings, so they may be out of date. The server is down.",
     )
-    expect(await agendaRows()).toContain('14:00–15:00Planning')
+    expect(await agendaRows()).toContain('14:00–15:00PlanningEdit')
 
     await user.click(screen.getByRole('button', { name: 'Retry' }))
 
@@ -178,7 +182,7 @@ describe('errors and recovery', () => {
       window.dispatchEvent(new Event('online'))
     })
 
-    expect(await agendaRows()).toContain('14:00–15:00Planning')
+    expect(await agendaRows()).toContain('14:00–15:00PlanningEdit')
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 })
@@ -190,14 +194,14 @@ describe('day navigation', () => {
       booking('2026-03-11', '13:10', '14:00', 'Client call'),
     ])
     const { user } = renderWithProviders(<BookingsPage />)
-    await screen.findByText('No bookings for this day.')
+    await findInAgenda('No bookings for this day.')
 
     await user.click(screen.getByRole('button', { name: 'Next day' }))
     expect(dayHeading()).toHaveTextContent('Wednesday, 11 March 2026')
     expect(await agendaRows()).toEqual([
-      '09:00–13:10Free',
-      '13:10–14:00Client call',
-      '14:00–18:00Free',
+      '09:00–13:10FreeBook',
+      '13:10–14:00Client callEdit',
+      '14:00–18:00FreeBook',
     ])
 
     await user.click(screen.getByRole('button', { name: 'Previous day' }))
@@ -221,7 +225,7 @@ describe('day navigation', () => {
     await user.type(dateInput, '2026-04-02')
 
     expect(dayHeading()).toHaveTextContent('Thursday, 2 April 2026')
-    expect(await agendaRows()).toContain('09:00–10:00Offsite prep')
+    expect(await agendaRows()).toContain('09:00–10:00Offsite prepEdit')
   })
 
   it('ignores partial years while typing and restores the date on blur', async () => {

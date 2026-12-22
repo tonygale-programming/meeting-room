@@ -1,0 +1,394 @@
+import { act, screen, within } from '@testing-library/react'
+import { http, HttpResponse } from 'msw'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Booking } from '../../../domain/types'
+import { server, testDemoState, testStore } from '../../../mocks/node'
+import { renderWithProviders, setFakeNow } from '../../../test/render'
+import { setViewportWidth } from '../../../test/viewport'
+import { BookingsPage } from './BookingsPage'
+
+// Tuesday 10 March 2026, 10:20. Free today: 11:00–14:00 and 15:00–18:00.
+const TODAY = '2026-03-10'
+const DESIGN_REVIEW: Booking = {
+  id: 'design',
+  date: TODAY,
+  start: '10:00',
+  end: '11:00',
+  title: 'Design review',
+}
+const PLANNING: Booking = {
+  id: 'planning',
+  date: TODAY,
+  start: '14:00',
+  end: '15:00',
+  title: 'Planning',
+}
+
+beforeEach(() => {
+  setFakeNow(new Date(2026, 2, 10, 10, 20))
+  testStore.reset([DESIGN_REVIEW, PLANNING])
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+const agenda = () => screen.getByRole('region', { name: /\d{4}$/ })
+const panel = (name: string) => screen.getByRole('complementary', { name })
+const rowOf = (text: string) => within(agenda()).getByText(text).closest('li')
+
+async function agendaRows(): Promise<string[]> {
+  const list = await within(agenda()).findByRole('list')
+  return within(list)
+    .getAllByRole('listitem')
+    .map((item) => item.textContent ?? '')
+}
+
+/** Holds a request until `open()`; a handler that awaits it then falls through to the mock server. */
+function gate() {
+  let open = () => {}
+  const opened = new Promise<void>((resolve) => {
+    open = resolve
+  })
+  return { opened, open }
+}
+
+async function openBooking(range: string) {
+  const rendered = renderWithProviders(<BookingsPage />)
+  await rendered.user.click(await screen.findByRole('button', { name: `Book ${range}` }))
+  return { ...rendered, form: panel('New booking') }
+}
+
+describe('creating a booking', () => {
+  it('pre-fills a free slot, saves, announces and focuses the new booking', async () => {
+    const { user, form } = await openBooking('11:00–14:00')
+
+    expect(within(form).getByLabelText('Start')).toHaveFocus()
+    expect(within(form).getByLabelText('Start')).toHaveValue('11:00')
+    expect(within(form).getByLabelText('End')).toHaveValue('12:00')
+    expect(await agendaRows()).toContain('11:00–14:00FreeSelectedBook')
+
+    await user.type(within(form).getByLabelText(/Title/), 'Retro')
+    await user.click(within(form).getByRole('button', { name: 'Create booking' }))
+
+    expect(await screen.findByText('Booking created, 11:00–12:00.')).toBeInTheDocument()
+    expect(panel('Book the room')).toBeInTheDocument()
+    expect(await agendaRows()).toContain('11:00–12:00RetroEdit')
+    expect(rowOf('Retro')).toHaveFocus()
+  })
+
+  it('keeps the duration when the start changes, if that end is free', async () => {
+    const { user, form } = await openBooking('11:00–14:00')
+    const start = within(form).getByLabelText('Start')
+    const end = within(form).getByLabelText('End')
+
+    await user.selectOptions(start, '12:00')
+    expect(end).toHaveValue('13:00')
+
+    // 13:30–14:30 would overlap Planning (14:00): the end moves to the first free one.
+    await user.selectOptions(start, '13:30')
+    expect(end).toHaveValue('14:00')
+  })
+
+  it('flags a selection that a refetch shows as taken, and does not submit it', async () => {
+    const { user, form, queryClient } = await openBooking('11:00–14:00')
+
+    testStore.save({
+      id: 'other',
+      date: TODAY,
+      start: '11:00',
+      end: '11:30',
+      title: 'Another team',
+    })
+    await act(() => queryClient.invalidateQueries())
+
+    // TanStack Query notifies components on a timer, so wait for the re-render.
+    const start = await within(form).findByDisplayValue('11:00 (unavailable)')
+    expect(start).toHaveAttribute('aria-invalid', 'true')
+    expect(start).toHaveAccessibleDescription(
+      // The ⚠ icon is aria-hidden.
+      'Overlaps with an existing booking 11:00–11:30 (Another team).',
+    )
+
+    await user.click(within(form).getByRole('button', { name: 'Create booking' }))
+    expect(start).toHaveFocus()
+    expect(testStore.list(TODAY)).toHaveLength(3) // nothing was created
+  })
+
+  it('on a 409, keeps the input, refreshes the list and marks the conflicting booking', async () => {
+    testDemoState.update({ simulateConflict: true })
+    const { user, form } = await openBooking('15:00–18:00')
+    await user.type(within(form).getByLabelText(/Title/), 'Retro')
+
+    await user.click(within(form).getByRole('button', { name: 'Create booking' }))
+
+    expect(await within(form).findByRole('alert')).toHaveTextContent(
+      "Someone just booked 15:00–16:00 ('Another team'). Choose another time.",
+    )
+    expect(within(form).getByLabelText(/Title/)).toHaveValue('Retro')
+    expect(within(form).getByLabelText('Start')).toHaveDisplayValue('15:00 (unavailable)')
+    expect(within(form).getByLabelText('Start')).toHaveFocus()
+    expect(await agendaRows()).toContain('15:00–16:00Another teamJust bookedEdit')
+
+    // Another free slot: only the time changes, the title stays.
+    await user.click(screen.getByRole('button', { name: 'Book 16:00–18:00' }))
+    expect(within(form).getByLabelText(/Title/)).toHaveValue('Retro')
+    expect(within(form).getByLabelText('Start')).toHaveValue('16:00')
+    expect(within(form).queryByRole('alert')).not.toBeInTheDocument()
+    expect(within(agenda()).queryByText('Just booked')).not.toBeInTheDocument()
+
+    await user.click(within(form).getByRole('button', { name: 'Create booking' }))
+    expect(await screen.findByText('Booking created, 16:00–17:00.')).toBeInTheDocument()
+  })
+
+  it('shows a server error in the form and keeps the input', async () => {
+    server.use(
+      http.post(
+        '*/api/bookings',
+        () =>
+          HttpResponse.json(
+            {
+              error: {
+                code: 'INTERNAL',
+                message: 'Something went wrong on the server. Please try again.',
+              },
+            },
+            { status: 500 },
+          ),
+        { once: true },
+      ),
+    )
+    const { user, form } = await openBooking('11:00–14:00')
+    await user.type(within(form).getByLabelText(/Title/), 'Retro')
+
+    await user.click(within(form).getByRole('button', { name: 'Create booking' }))
+
+    expect(await within(form).findByRole('alert')).toHaveTextContent(
+      'Something went wrong on the server. Please try again.',
+    )
+    expect(within(form).getByLabelText(/Title/)).toHaveValue('Retro')
+  })
+
+  it('shows the new booking even if the refresh after saving fails', async () => {
+    const { user, form } = await openBooking('11:00–14:00')
+    await user.type(within(form).getByLabelText(/Title/), 'Retro')
+    server.use(
+      http.get('*/api/bookings', () =>
+        HttpResponse.json(
+          { error: { code: 'INTERNAL', message: 'Server error.' } },
+          { status: 500 },
+        ),
+      ),
+    )
+
+    await user.click(within(form).getByRole('button', { name: 'Create booking' }))
+
+    expect(await screen.findByText('Booking created, 11:00–12:00.')).toBeInTheDocument()
+    expect(await within(agenda()).findByRole('alert')).toHaveTextContent(/may be out of date/)
+    expect(await agendaRows()).toContain('11:00–12:00RetroEdit')
+    expect(rowOf('Retro')).toHaveFocus()
+  })
+
+  it('lets a closed form finish saving without blocking the next one', async () => {
+    const saveA = gate()
+    const saveB = gate()
+    server.use(
+      http.post('*/api/bookings', () => saveA.opened, { once: true }),
+      http.post('*/api/bookings', () => saveB.opened, { once: true }),
+    )
+    const { user, form } = await openBooking('11:00–14:00')
+    await user.click(within(form).getByRole('button', { name: 'Create booking' }))
+    // Closing doesn't stop the request, so the button doesn't say Cancel.
+    await user.click(within(form).getByRole('button', { name: 'Close' }))
+
+    await user.click(screen.getByRole('button', { name: 'Book 15:00–18:00' }))
+    const formB = panel('New booking')
+    await user.click(within(formB).getByRole('button', { name: 'Create booking' }))
+    expect(within(formB).getByRole('button', { name: 'Saving…' })).toBeInTheDocument()
+
+    // Save A finishes first: form B is still saving.
+    saveA.open()
+    expect(await screen.findByText('Booking created, 11:00–12:00.')).toBeInTheDocument()
+    expect(within(formB).getByRole('button', { name: 'Saving…' })).toBeInTheDocument()
+
+    saveB.open()
+    expect(await screen.findByText('Booking created, 15:00–16:00.')).toBeInTheDocument()
+    expect(await agendaRows()).toEqual(
+      expect.arrayContaining(['11:00–12:00UntitledEdit', '15:00–16:00UntitledEdit']),
+    )
+  })
+
+  it('keeps the form open when Today is chosen on today', async () => {
+    const { user, form } = await openBooking('11:00–14:00')
+    await user.type(within(form).getByLabelText(/Title/), 'Retro')
+
+    await user.click(screen.getByRole('button', { name: 'Today' }))
+
+    expect(within(panel('New booking')).getByLabelText(/Title/)).toHaveValue('Retro')
+  })
+
+  it('cancels back to the button that opened the form', async () => {
+    const { user, form } = await openBooking('11:00–14:00')
+
+    await user.click(within(form).getByRole('button', { name: 'Cancel' }))
+
+    expect(panel('Book the room')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Book 11:00–14:00' })).toHaveFocus()
+  })
+
+  it('cancels with Escape', async () => {
+    const { user } = await openBooking('11:00–14:00')
+
+    await user.keyboard('{Escape}')
+
+    expect(panel('Book the room')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Book 11:00–14:00' })).toHaveFocus()
+  })
+
+  it('closes the form when the date changes', async () => {
+    const { user } = await openBooking('11:00–14:00')
+
+    await user.click(screen.getByRole('button', { name: 'Next day' }))
+
+    expect(panel('Book the room')).toBeInTheDocument()
+  })
+})
+
+describe('editing a booking', () => {
+  async function openEdit() {
+    const rendered = renderWithProviders(<BookingsPage />)
+    await rendered.user.click(
+      await screen.findByRole('button', { name: 'Edit Planning, 14:00–15:00' }),
+    )
+    return { ...rendered, form: panel('Edit booking') }
+  }
+
+  it('can be offered only for upcoming bookings', async () => {
+    renderWithProviders(<BookingsPage />)
+    expect(await agendaRows()).toContain('10:00–11:00Design reviewIn progress')
+  })
+
+  it('saves a longer time that overlaps only the booking itself', async () => {
+    const { user, form } = await openEdit()
+    expect(within(form).getByLabelText(/Title/)).toHaveValue('Planning')
+    expect(await agendaRows()).toContain('14:00–15:00PlanningEditingEdit')
+
+    await user.selectOptions(within(form).getByLabelText('End'), '15:30')
+    await user.click(within(form).getByRole('button', { name: 'Save changes' }))
+
+    expect(await screen.findByText('Booking updated, 14:00–15:30.')).toBeInTheDocument()
+    expect(await agendaRows()).toContain('14:00–15:30PlanningEdit')
+  })
+
+  it('says when the booking no longer exists (404)', async () => {
+    const { user, form } = await openEdit()
+    testStore.remove(PLANNING.id)
+
+    await user.click(within(form).getByRole('button', { name: 'Save changes' }))
+
+    const gone = await screen.findByRole('complementary', { name: 'Booking deleted' })
+    expect(within(gone).getByRole('alert')).toHaveTextContent('This booking no longer exists.')
+    await user.click(within(gone).getByRole('button', { name: 'Close' }))
+    // The Edit button is gone with the booking: focus falls back to the day heading.
+    expect(within(agenda()).getByRole('heading', { level: 2 })).toHaveFocus()
+  })
+
+  it('says when the server no longer allows editing (403)', async () => {
+    server.use(
+      http.patch(
+        '*/api/bookings/:id',
+        () =>
+          HttpResponse.json(
+            {
+              error: {
+                code: 'FORBIDDEN',
+                message: "This booking has already started and can't be edited.",
+              },
+            },
+            { status: 403 },
+          ),
+        { once: true },
+      ),
+    )
+    const { user, form } = await openEdit()
+
+    await user.click(within(form).getByRole('button', { name: 'Save changes' }))
+
+    const locked = await screen.findByRole('complementary', { name: "Booking can't be edited" })
+    expect(within(locked).getByRole('alert')).toHaveTextContent(
+      'This booking has already started, so it can no longer be edited.',
+    )
+  })
+
+  it('locks the form when the booking starts while it is open', async () => {
+    setFakeNow(new Date(2026, 2, 10, 13, 59, 30))
+    await openEdit()
+
+    await act(() => vi.advanceTimersByTimeAsync(30_000)) // 14:00
+
+    expect(panel("Booking can't be edited")).toBeInTheDocument()
+  })
+
+  it('follows a booking that another client moved before its old start', async () => {
+    setFakeNow(new Date(2026, 2, 10, 13, 59, 30))
+    const { queryClient } = await openEdit()
+    testStore.save({ ...PLANNING, start: '16:00', end: '17:00' })
+    await act(() => queryClient.invalidateQueries())
+    expect(await agendaRows()).toContain('16:00–17:00PlanningEditingEdit')
+
+    await act(() => vi.advanceTimersByTimeAsync(30_000)) // 14:00, Planning's old start
+
+    expect(panel('Edit booking')).toBeInTheDocument()
+  })
+
+  it('locks the fields while saving, so no change is lost', async () => {
+    const save = gate()
+    server.use(http.patch('*/api/bookings/:id', () => save.opened, { once: true }))
+    const { user, form } = await openEdit()
+    const title = within(form).getByLabelText(/Title/)
+
+    await user.click(within(form).getByRole('button', { name: 'Save changes' }))
+
+    expect(within(form).getByLabelText('Start')).toBeDisabled()
+    expect(within(form).getByLabelText('End')).toBeDisabled()
+    await user.type(title, ' (moved)')
+    expect(title).toHaveValue('Planning')
+
+    save.open()
+    expect(await screen.findByText('Booking updated, 14:00–15:00.')).toBeInTheDocument()
+  })
+})
+
+describe('mobile layout', () => {
+  it('opens the form in a dialog, with no panel while idle', async () => {
+    setViewportWidth(375)
+    const { user } = renderWithProviders(<BookingsPage />)
+    await agendaRows()
+    expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    const newBooking = screen.getByRole('button', { name: 'New booking' })
+    await user.click(newBooking)
+    const dialog = screen.getByRole('dialog', { name: 'New booking' })
+    expect(within(dialog).getByLabelText('Start')).toHaveValue('11:00')
+
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(newBooking).toHaveFocus()
+  })
+
+  it('keeps the draft when the viewport crosses the breakpoint', async () => {
+    const { user, form } = await openBooking('11:00–14:00')
+    await user.type(within(form).getByLabelText(/Title/), 'Retro')
+    await user.selectOptions(within(form).getByLabelText('End'), '12:30')
+
+    act(() => setViewportWidth(375))
+    const dialog = screen.getByRole('dialog', { name: 'New booking' })
+    expect(within(dialog).getByLabelText(/Title/)).toHaveValue('Retro')
+    expect(within(dialog).getByLabelText('End')).toHaveValue('12:30')
+    expect(within(dialog).getByLabelText('Start')).toHaveFocus()
+
+    act(() => setViewportWidth(1280))
+    expect(within(panel('New booking')).getByLabelText(/Title/)).toHaveValue('Retro')
+  })
+})

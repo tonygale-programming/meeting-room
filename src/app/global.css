@@ -79,6 +79,17 @@ button:hover {
   background: var(--color-surface);
 }
 
+button[data-variant='primary'] {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-weight: 600;
+}
+
+button[data-variant='primary']:hover {
+  background: var(--color-accent-strong);
+}
+
 button:disabled,
 button[aria-disabled='true'] {
   cursor: not-allowed;

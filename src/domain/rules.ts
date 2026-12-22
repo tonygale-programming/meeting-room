@@ -219,7 +219,7 @@ type OptionsContext = {
 
 /**
  * Starts from 09:00 to the latest start that fits the minimum duration:
- * the step grid plus the end of every booking on that date.
+ * the step grid, the end of every booking on that date and, when editing, the booking's own start.
  * A start is available if the date is valid, it is not in the past, and the minimum-length
  * booking from it is free.
  */
@@ -243,7 +243,10 @@ export function getStartOptions({
   }
 
   const bookingEnds = bookingsOn(date, bookings).map((booking) => timeToMinutes(booking.end))
-  const candidates = candidateTimes(WORKDAY_START_MINUTES, LAST_START_MINUTES, bookingEnds)
+  const candidates = candidateTimes(WORKDAY_START_MINUTES, LAST_START_MINUTES, [
+    ...bookingEnds,
+    ...editedTime(date, bookings, editingId, 'start'),
+  ])
   return withSelected(candidates, selected).map((value) => ({
     value,
     available: isAvailable(value),
@@ -252,8 +255,8 @@ export function getStartOptions({
 
 /**
  * Ends from start + min duration to start + max duration (capped at the end of the day):
- * the step grid, the start of every booking on that date, and both duration limits
- * (so an off-grid start can still be booked for exactly 30 minutes or 2 hours).
+ * the step grid, the start of every booking on that date, the edited booking's own end, and both
+ * duration limits (so an off-grid start can still be booked for exactly 30 minutes or 2 hours).
  * An end is available if the date is valid and the start–end range is free and within the
  * duration limits. Whether the start itself is in the past is the start picker's concern.
  */
@@ -288,6 +291,7 @@ export function getEndOptions({
     first,
     last,
     ...bookingsOn(date, bookings).map((booking) => timeToMinutes(booking.start)),
+    ...editedTime(date, bookings, editingId, 'end'),
   ]
   return withSelected(candidateTimes(first, last, edges), selected).map((value) => ({
     value,
@@ -297,6 +301,17 @@ export function getEndOptions({
 
 function bookingsOn(date: DateKey, bookings: readonly Booking[]): Booking[] {
   return bookings.filter((booking) => booking.date === date)
+}
+
+/** The edited booking's own start or end, which may be off the grid, so it can be picked again. */
+function editedTime(
+  date: DateKey,
+  bookings: readonly Booking[],
+  editingId: string | undefined,
+  edge: 'start' | 'end',
+): number[] {
+  const edited = bookingsOn(date, bookings).find((booking) => booking.id === editingId)
+  return edited ? [timeToMinutes(edited[edge])] : []
 }
 
 /**

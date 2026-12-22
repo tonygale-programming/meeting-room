@@ -1,13 +1,20 @@
-import { useId } from 'react'
-import { getDayStatus, parseDateKey } from '../../../domain/time'
+import { useId, type Ref } from 'react'
+import { formatTimeRange, getDayStatus, parseDateKey } from '../../../domain/time'
 import type { Booking, BookingStatus, DateKey, TimeRange } from '../../../domain/types'
-import { getAgendaItems } from '../agenda'
+import { getAgendaItems, isWithin, type AgendaSelection } from '../agenda'
 import { useBookings } from '../hooks/useBookings'
 import styles from './Agenda.module.css'
+import { cx } from './classNames'
 
 type AgendaProps = {
   date: DateKey
   now: Date
+  headingRef: Ref<HTMLHeadingElement>
+  selection?: AgendaSelection
+  /** The booking a 409 reported, marked "Just booked". */
+  conflictId?: string
+  onBook: (slot: TimeRange) => void
+  onEdit: (booking: Booking) => void
 }
 
 const longDate = new Intl.DateTimeFormat('en-GB', {
@@ -18,7 +25,7 @@ const longDate = new Intl.DateTimeFormat('en-GB', {
 })
 
 /** The bookings and free slots of one day, with loading, error and empty states. */
-export function Agenda({ date, now }: AgendaProps) {
+export function Agenda({ date, now, headingRef, ...listProps }: AgendaProps) {
   const headingId = useId()
   const day = getDayStatus(date, now)
   const { data: bookings, error, isPending, isFetching, refetch } = useBookings(date)
@@ -31,7 +38,13 @@ export function Agenda({ date, now }: AgendaProps) {
     <section aria-labelledby={headingId} className={styles.agenda}>
       <header className={styles.header}>
         {/* Polite live region: a day change is announced, not only "Loading bookings…". */}
-        <h2 id={headingId} className={styles.heading} aria-live="polite">
+        <h2
+          id={headingId}
+          ref={headingRef}
+          tabIndex={-1}
+          className={styles.heading}
+          aria-live="polite"
+        >
           {longDate.format(parseDateKey(date))}
         </h2>
         {day === 'today' && <span className={styles.dayTag}>Today</span>}
@@ -62,14 +75,24 @@ export function Agenda({ date, now }: AgendaProps) {
               onRetry={retry}
             />
           )}
-          <AgendaList date={date} bookings={bookings} now={now} />
+          <AgendaList date={date} bookings={bookings} now={now} {...listProps} />
         </>
       )}
     </section>
   )
 }
 
-function AgendaList({ date, bookings, now }: { date: DateKey; bookings: Booking[]; now: Date }) {
+type AgendaListProps = Omit<AgendaProps, 'headingRef'> & { bookings: Booking[] }
+
+function AgendaList({
+  date,
+  bookings,
+  now,
+  selection,
+  conflictId,
+  onBook,
+  onEdit,
+}: AgendaListProps) {
   const items = getAgendaItems({ date, bookings, now })
   const day = getDayStatus(date, now)
   // Past days are covered by the read-only note. Otherwise say so whenever nothing is bookable,
@@ -92,9 +115,22 @@ function AgendaList({ date, bookings, now }: { date: DateKey; bookings: Booking[
         <ol className={styles.list}>
           {items.map((item) =>
             item.kind === 'booking' ? (
-              <BookingRow key={item.booking.id} booking={item.booking} status={item.status} />
+              <BookingRow
+                key={item.booking.id}
+                booking={item.booking}
+                status={item.status}
+                canEdit={item.permissions.canEdit}
+                editing={selection?.kind === 'edit' && selection.bookingId === item.booking.id}
+                conflict={item.booking.id === conflictId}
+                onEdit={onEdit}
+              />
             ) : (
-              <FreeSlotRow key={`free-${item.slot.start}`} slot={item.slot} />
+              <FreeSlotRow
+                key={`free-${item.slot.start}`}
+                slot={item.slot}
+                selected={selection?.kind === 'create' && isWithin(selection.range, item.slot)}
+                onBook={onBook}
+              />
             ),
           )}
         </ol>
@@ -110,26 +146,70 @@ const STATUS_DISPLAY: Record<BookingStatus, { label: string; className?: string 
   ended: { label: 'Ended', className: styles.ended },
 }
 
-function BookingRow({ booking, status }: { booking: Booking; status: BookingStatus }) {
+type BookingRowProps = {
+  booking: Booking
+  status: BookingStatus
+  canEdit: boolean
+  editing: boolean
+  conflict: boolean
+  onEdit: (booking: Booking) => void
+}
+
+function BookingRow({ booking, status, canEdit, editing, conflict, onEdit }: BookingRowProps) {
   const display = STATUS_DISPLAY[status]
   // Outside data may carry a blank title; show it like a missing one.
   const title = booking.title?.trim() || undefined
+  const name = `${title ?? 'Untitled'}, ${formatTimeRange(booking.start, booking.end)}`
+
   return (
-    <li className={[styles.row, display?.className].filter(Boolean).join(' ')}>
+    // Focusable (not tabbable), so focus can land on a booking after it is saved.
+    <li
+      tabIndex={-1}
+      data-booking-id={booking.id}
+      className={cx(
+        styles.row,
+        display?.className,
+        editing && styles.selected,
+        conflict && styles.conflict,
+      )}
+    >
       <TimeRangeText range={booking} />
-      <span className={title ? styles.title : `${styles.title} ${styles.untitled}`}>
-        {title ?? 'Untitled'}
+      <span className={cx(styles.title, !title && styles.untitled)}>{title ?? 'Untitled'}</span>
+      <span className={styles.meta}>
+        {conflict && <span className={styles.badge}>Just booked</span>}
+        {editing && <span className={styles.badge}>Editing</span>}
+        {display && <span className={styles.badge}>{display.label}</span>}
+        {canEdit && (
+          <button type="button" aria-label={`Edit ${name}`} onClick={() => onEdit(booking)}>
+            Edit
+          </button>
+        )}
       </span>
-      {display && <span className={styles.badge}>{display.label}</span>}
     </li>
   )
 }
 
-function FreeSlotRow({ slot }: { slot: TimeRange }) {
+type FreeSlotRowProps = {
+  slot: TimeRange
+  selected: boolean
+  onBook: (slot: TimeRange) => void
+}
+
+function FreeSlotRow({ slot, selected, onBook }: FreeSlotRowProps) {
   return (
-    <li className={`${styles.row} ${styles.free}`}>
+    <li className={cx(styles.row, styles.free, selected && styles.selected)}>
       <TimeRangeText range={slot} />
       <span className={styles.title}>Free</span>
+      <span className={styles.meta}>
+        {selected && <span className={styles.badge}>Selected</span>}
+        <button
+          type="button"
+          aria-label={`Book ${formatTimeRange(slot.start, slot.end)}`}
+          onClick={() => onBook(slot)}
+        >
+          Book
+        </button>
+      </span>
     </li>
   )
 }
@@ -150,7 +230,7 @@ function AgendaSkeleton() {
       </p>
       <div aria-hidden="true" className={styles.list}>
         {[1, 2, 3].map((row) => (
-          <div key={row} className={`${styles.row} ${styles.skeleton}`} />
+          <div key={row} className={cx(styles.row, styles.skeleton)} />
         ))}
       </div>
     </div>

@@ -487,6 +487,23 @@ describe('getStartOptions with off-grid bookings', () => {
     ])
   })
 
+  it("offers the edited booking's own off-grid start and end again", () => {
+    const bookings = [booking('a', '13:10', '13:55', TOMORROW)]
+    const context = { date: TOMORROW, bookings, editingId: 'a' }
+    expect(getStartOptions({ ...context, now: EARLY })).toContainEqual({
+      value: '13:10',
+      available: true,
+    })
+    expect(getEndOptions({ ...context, start: '13:15' })).toContainEqual({
+      value: '13:55',
+      available: true,
+    })
+    // Only when editing: for others, 13:55 is the start of a free gap, not an end.
+    expect(getStartOptions({ date: TOMORROW, bookings, now: EARLY })).not.toContainEqual(
+      expect.objectContaining({ value: '13:10' }),
+    )
+  })
+
   it('ignores boundaries of bookings on other dates', () => {
     const options = getStartOptions({
       date: TOMORROW,

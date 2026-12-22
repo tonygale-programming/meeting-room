@@ -12,13 +12,31 @@
   background: var(--color-bg);
 }
 
+.titleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
 .title {
   margin: 0;
   font-size: 1.5rem;
 }
 
-.main {
+.layout {
+  display: grid;
+  gap: var(--space-5);
   padding-top: var(--space-4);
+}
+
+/* Same breakpoint as DESKTOP_MEDIA_QUERY in panel.ts: the agenda and the booking panel side by side. */
+@media (min-width: 900px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr) 22.5rem;
+    align-items: start;
+  }
 }
 
 /* Mobile: keep the day navigation in reach while scrolling the agenda. */
