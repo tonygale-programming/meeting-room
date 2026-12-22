@@ -31,7 +31,7 @@ Before reporting a step as done, run `npm run check`.
 - **Discuss UI design** with the user before implementing components.
 - **Discuss stack changes first.** Any change to the agreed stack (replacing, adding or removing a library or tool, even when a template default changed) is discussed with the user before it is implemented.
 - Keep it simple. No speculative abstractions.
-- When requirements are unclear, document an assumption (see the end of this file) instead of guessing silently.
+- When requirements are unclear, decide, and record the decision with its reason (see the end of this file) instead of guessing silently.
 
 ## Stack
 
@@ -189,15 +189,23 @@ Permissions (`getBookingPermissions(booking, now)`, the only place this policy l
 - Query by role or label, not by test id or class name. Use `userEvent`, not `fireEvent`.
 - Control time by passing `now` (domain) or with Vitest fake timers (UI), never with real time.
 
-## Assumptions and open questions
+## Decisions
 
-The user is asking the hiring team about these. Until they answer, these assumptions hold and are documented in the README:
+The hiring team answered our questions (2026-12-22):
 
-- Time step: **15 min** (`SLOT_STEP_MINUTES`)
-- Ongoing bookings: delete only; ended bookings: read-only
-- Weekends are bookable (no weekend rules)
-- Title is optional, trimmed, max 100 characters
-- An edit cannot move a booking to another date
-- Timezone: the browser's local time is the room's time
-- UI language: English
-- The mock data lives in the browser (MSW), so each visitor has their own data; it is persisted in localStorage
+- fixed steps (15 or 30 min) and arbitrary minute-level times are both allowed;
+- how ongoing and ended bookings are handled, including early release, is up to us, documented in the README;
+- English or Russian is fine, and no internationalisation is needed;
+- anything else the assignment doesn't cover is up to us, as long as we can justify it.
+
+We keep the current implementation. The README lists each decision **with its reason**:
+
+- **Time:** the pickers use a 15-minute grid (`SLOT_STEP_MINUTES`), plus the edges of free gaps. The server accepts any whole minute, and off-grid bookings (e.g. 13:10 from another client) are shown and bookable around. A grid keeps the pickers short, and accepting any minute keeps us compatible with other clients.
+- **Ongoing bookings: delete only**, which releases the room early (the rest of the slot becomes free). Changing a running meeting's times would rewrite time that has already passed.
+- **Ended bookings: read-only.** They are history.
+- **Weekends are bookable:** the assignment has no weekend rule.
+- **Title:** optional, trimmed, at most 100 characters (`TITLE_MAX_LENGTH`).
+- **An edit can't move a booking to another date:** moving it is deleting it and booking the new date, and that keeps `PATCH` simple.
+- **Timezone:** the browser's local time is the room's time (one room, no real backend).
+- **UI language:** English, with no i18n.
+- **Mock data:** it lives in the browser (MSW), so each visitor has their own data, persisted in localStorage.

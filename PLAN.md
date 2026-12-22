@@ -82,7 +82,7 @@ Each step ends with a brief overview, then a pause for the user's review and com
   - `networkMode: 'always'`, so offline shows an error instead of loading forever;
   - `refetchOnReconnect: true` must be set explicitly, because TanStack turns it off in 'always' mode;
   - tests build their client from `createQueryClient()`, with only `retry` overridden.
-- Rule 6 is now at **minute precision** in the domain (`firstFutureMinute` in `rules.ts`): a start is past once its minute has begun. Before, the rule compared with the exact time, so a UI snapshot taken at 09:30:00.000 kept offering 09:30 for a whole minute while the server rejected it. `useNow` returns the real time and ticks as each minute begins and when the tab becomes visible again. The only behaviour change: a 09:30 start at exactly 09:30:00.000 is now rejected. Mention it in the README assumptions.
+- Rule 6 is now at **minute precision** in the domain (`firstFutureMinute` in `rules.ts`): a start is past once its minute has begun. Before, the rule compared with the exact time, so a UI snapshot taken at 09:30:00.000 kept offering 09:30 for a whole minute while the server rejected it. `useNow` returns the real time and ticks as each minute begins and when the tab becomes visible again. The only behaviour change: a 09:30 start at exactly 09:30:00.000 is now rejected. Mention it in the README decisions.
 - `DayNavigator` keeps a draft for the date input, so Chrome's typing buffer isn't reset. It navigates only to valid dates with four-digit years (1000–9999), since Chrome reports partial years like `0202-…` while you type, and restores the date on blur. Prev/next are disabled at the bounds.
 - Agenda messages:
   - "No bookings for this day." when the day has no bookings;
@@ -134,6 +134,6 @@ Each step ends with a brief overview, then a pause for the user's review and com
 - README note: a booking created to start "now" is ongoing at once, so it can't be edited (403).
 - `unexpectedResponseError(status)` has a parameter that is almost never passed.
 
-## Open questions with the hiring team
+## Hiring team answers (2026-12-22)
 
-See "Assumptions and open questions" in CLAUDE.md. When the answers arrive, update the constants, `getBookingPermissions` and the README assumptions.
+Every open question is answered, and the current implementation stays (no code changes). The answers and our decisions are in "Decisions" in CLAUDE.md. Step 8: the README must state each decision with its reason, especially the ongoing/ended policy and early release, which the team asked us to document.

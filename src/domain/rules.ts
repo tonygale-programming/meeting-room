@@ -399,7 +399,7 @@ export function getBookingStatus(booking: Booking, now: Date): BookingStatus {
 }
 
 /**
- * The only place this policy lives (open question for the team):
+ * The only place this policy lives (our decision, explained in the README):
  * - upcoming: edit and delete
  * - ongoing: delete only, to free the rest of the slot
  * - ended: read-only
