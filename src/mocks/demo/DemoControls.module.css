@@ -1,0 +1,78 @@
+/* Mobile: at the end of the page. */
+.panel {
+  margin: 0 var(--space-4) var(--space-4);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius);
+  background: var(--color-bg);
+}
+
+.summary {
+  padding: var(--space-2) var(--space-3);
+  min-height: var(--control-height);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.content {
+  display: grid;
+  gap: var(--space-3);
+  padding: 0 var(--space-3) var(--space-3);
+}
+
+.switch {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  cursor: pointer;
+}
+
+.switch input {
+  flex: none;
+  width: 1.25rem;
+  min-height: 1.25rem;
+  margin: 0;
+  accent-color: var(--color-accent);
+}
+
+.hint {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+}
+
+/* Keeps its line while empty, so the panel doesn't jump when the message comes and goes. */
+.status {
+  min-height: 1lh;
+}
+
+/* Desktop (same breakpoint as the two-pane layout): in the bottom-left corner. */
+@media (min-width: 900px) {
+  .panel {
+    position: fixed;
+    bottom: var(--space-4);
+    left: var(--space-4);
+    width: 20rem;
+    max-height: calc(100vh - 2 * var(--space-4));
+    margin: 0;
+    overflow-y: auto;
+    box-shadow: 0 2px 8px rgb(0 0 0 / 0.15);
+  }
+
+  /*
+   * It can overlap the agenda, so the page gets room at the end to scroll clear of it, and focused
+   * controls stop above it. At least the panel's height, closed and open.
+   */
+  :root:has(.panel) {
+    --demo-panel-space: 5rem;
+    scroll-padding-bottom: var(--demo-panel-space);
+  }
+
+  :root:has(.panel details[open]) {
+    --demo-panel-space: 18rem;
+  }
+
+  :root:has(.panel) body {
+    padding-bottom: var(--demo-panel-space);
+  }
+}

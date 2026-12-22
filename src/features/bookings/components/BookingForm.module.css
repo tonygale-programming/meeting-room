@@ -31,9 +31,10 @@
   font-weight: 600;
 }
 
+/* Side by side only where "09:30 (unavailable)" fits in each select, otherwise stacked. */
 .timeFields {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
   gap: var(--space-3);
 }
 

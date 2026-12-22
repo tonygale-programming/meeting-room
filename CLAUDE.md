@@ -65,7 +65,7 @@ src/
     store.ts           BookingStore interface; memory store (tests) and localStorage store (browser)
     seed.ts            demo data relative to today
     handlers.ts        createHandlers(store): validates with domain/, returns 400/404/409/500
-    demo/              "simulate concurrent booking" state (DemoControls panel: step 7.5)
+    demo/              DemoControls panel (?demo=true) and its "simulate concurrent booking" state
     browser.ts         setupWorker with the localStorage store
     node.ts            setupServer with the memory store
   features/bookings/
@@ -74,7 +74,7 @@ src/
     formatDate.ts      long and short date labels
     hooks/             TanStack Query hooks, useNow
     components/        feature components + co-located *.module.css
-  app/                 composition root: main.tsx, App.tsx, queryClient.ts, global.css
+  app/                 composition root: main.tsx, App.tsx, DemoPanel.tsx, queryClient.ts, global.css
   test/                setup.ts, render helpers
 ```
 
@@ -84,7 +84,7 @@ Tests are co-located: `rules.test.ts` next to `rules.ts`, `BookingPanel.test.tsx
 
 - Dependencies flow one way: `components -> hooks -> api -> http`. Components (`features/**/components/`) never call `fetch` or import runtime code from `api/`; they go through hooks. `import type` from `api/` (e.g. `ApiError`) is allowed.
 - `domain/` and `api/` import no React, TanStack Query, `features/` or `mocks/`; `domain/` doesn't import `api/` either.
-- `features/` never imports `mocks/` or `msw`. **Only `app/` may import `mocks/`**: it starts the worker, and will lazily render `DemoControls` when `?demo=true` (step 7.5). Tests (`*.test.ts(x)`, `src/test/`) are exempt and use `mocks/node`.
+- `features/` never imports `mocks/` or `msw`. **Only `app/` may import `mocks/`**: it starts the worker, and lazily renders `DemoControls` when `?demo=true` (`DemoPanel.tsx`). Tests (`*.test.ts(x)`, `src/test/`) are exempt and use `mocks/node`.
 - `domain/` is the single source of business rules. The UI and the mock server both use it, and the server still validates every request on its own.
 - **localStorage exists only inside `mocks/`.** Tests use the in-memory store, reset after every test by `src/test/setup.ts`.
 - The localStorage store reads on every operation (no cache), so two open tabs share data and produce real 409s.
