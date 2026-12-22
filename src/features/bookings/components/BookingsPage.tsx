@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { getBookingPermissions, getFreeSlots, sortByStart } from '../../../domain/rules'
-import { formatTimeRange, getDayStatus, parseDateKey, toDateKey } from '../../../domain/time'
+import { formatTimeRange, getDayStatus, toDateKey } from '../../../domain/time'
 import type { Booking, DateKey, TimeRange } from '../../../domain/types'
 import type { AgendaSelection } from '../agenda'
+import { formatShortDate } from '../formatDate'
 import { useBookings } from '../hooks/useBookings'
 import { useDeleteBooking } from '../hooks/useDeleteBooking'
 import { useNow } from '../hooks/useNow'
@@ -20,6 +21,7 @@ import { BookingPanel } from './BookingPanel'
 import styles from './BookingsPage.module.css'
 import { DayNavigator } from './DayNavigator'
 import { DeleteDialog, type DeleteAlert } from './DeleteDialog'
+import type { PageMessages } from './Dialog'
 
 /** Where focus goes after the next render. The day heading is the fallback for a missing target. */
 type FocusTarget =
@@ -33,15 +35,6 @@ type DeleteState = { session: number; booking: Booking; pending: boolean; alert?
 /** A failure whose form or dialog was already closed, shown on the page until dismissed. */
 type Notice = { message: string; bookingId?: string }
 
-const shortDate = new Intl.DateTimeFormat('en-GB', {
-  weekday: 'short',
-  day: 'numeric',
-  month: 'short',
-})
-
-const activeElement = () =>
-  document.activeElement instanceof HTMLElement ? document.activeElement : null
-
 const IDLE: PanelState = { mode: 'idle' }
 
 export function BookingsPage() {
@@ -51,7 +44,10 @@ export function BookingsPage() {
   const [date, setDate] = useState(today)
   const [panel, setPanel] = useState<PanelState>(IDLE)
   const [conflictId, setConflictId] = useState<string>()
-  const [announcement, setAnnouncement] = useState('')
+  const [announcement, setAnnouncement] = useState<PageMessages['announcement']>({
+    id: 0,
+    text: '',
+  })
   const [notice, setNotice] = useState<Notice>()
   const [focusRequest, setFocusRequest] = useState(0)
   // The form session whose save is in flight. A closed form's save may still be running, so the
@@ -62,6 +58,7 @@ export function BookingsPage() {
   const deleteTriggerRef = useRef<HTMLElement | null>(null)
   const deleteSessionRef = useRef(0)
   const headingRef = useRef<HTMLHeadingElement>(null)
+  const noticeRef = useRef<HTMLDivElement>(null)
   // The current form session, and the booking it edits. Read after a request, when the state
   // captured before it may be old.
   const formRef = useRef<{ session: number; bookingId?: string }>({ session: 0 })
@@ -102,8 +99,21 @@ export function BookingsPage() {
     ;(target?.isConnected ? target : headingRef.current)?.focus()
   })
 
-  const openForm = (next: (session: number) => PanelState, bookingId?: string) => {
-    triggerRef.current = activeElement()
+  // A failure can arrive while the user has scrolled away from the top of the page.
+  useEffect(() => {
+    if (notice) noticeRef.current?.scrollIntoView({ block: 'nearest' })
+  }, [notice])
+
+  const announce = (text: string) => setAnnouncement(({ id }) => ({ id: id + 1, text }))
+
+  // The trigger comes from the click, not from `document.activeElement`: Safari doesn't focus a
+  // button when it is clicked.
+  const openForm = (
+    trigger: HTMLElement,
+    next: (session: number) => PanelState,
+    bookingId?: string,
+  ) => {
+    triggerRef.current = trigger
     const session = formRef.current.session + 1
     formRef.current = { session, bookingId }
     setPanel(next(session))
@@ -111,8 +121,8 @@ export function BookingsPage() {
     setFocusRequest((count) => count + 1)
   }
 
-  const book = (slot: TimeRange) =>
-    openForm((session) => ({
+  const book = (slot: TimeRange, trigger: HTMLElement) =>
+    openForm(trigger, (session) => ({
       mode: 'create',
       session,
       // A new booking already being drafted keeps its title: only the time changes.
@@ -120,8 +130,9 @@ export function BookingsPage() {
       submitted: false,
     }))
 
-  const edit = (booking: Booking) =>
+  const edit = (booking: Booking, trigger: HTMLElement) =>
     openForm(
+      trigger,
       (session) => ({
         mode: 'edit',
         session,
@@ -189,7 +200,7 @@ export function BookingsPage() {
     switch (result.kind) {
       case 'saved': {
         const { booking } = result
-        setAnnouncement(
+        announce(
           `Booking ${editedId === undefined ? 'created' : 'updated'}, ${formatTimeRange(booking.start, booking.end)}.`,
         )
         clearNotice(booking.id)
@@ -221,8 +232,8 @@ export function BookingsPage() {
   const bookingToDelete =
     deleting && (bookings?.find((item) => item.id === deleting.booking.id) ?? deleting.booking)
 
-  const openDelete = (booking: Booking) => {
-    deleteTriggerRef.current = activeElement()
+  const openDelete = (booking: Booking, trigger: HTMLElement) => {
+    deleteTriggerRef.current = trigger
     deleteSessionRef.current += 1
     setDeleting({ session: deleteSessionRef.current, booking, pending: false })
   }
@@ -265,19 +276,27 @@ export function BookingsPage() {
     }
 
     switch (result.kind) {
-      case 'deleted':
-        setAnnouncement(`Booking deleted, ${formatTimeRange(booking.start, booking.end)}.`)
+      case 'deleted': {
+        announce(`Booking deleted, ${formatTimeRange(booking.start, booking.end)}.`)
         deletedIdsRef.current.add(booking.id)
         clearNotice(booking.id)
-        // A form editing the deleted booking has nothing left to edit.
-        if (formRef.current.bookingId === booking.id) endSession()
-        if (stillOpen) {
-          setDeleting(undefined)
+        const inPanel = formRef.current.bookingId === booking.id
+        // If the dialog was closed early, focus moves only when it is on something that goes away:
+        // the booking's row, or the panel (an aside or a dialog) that has it open.
+        const focused = document.activeElement
+        const losesFocus =
+          findBookingRow(booking.id)?.contains(focused) ||
+          (inPanel && focused?.closest('aside, dialog'))
+        // A panel editing the deleted booking has nothing left to edit.
+        if (inPanel) endSession()
+        if (stillOpen) setDeleting(undefined)
+        if (stillOpen || losesFocus) {
           focusTargetRef.current = neighbour
             ? { kind: 'booking', id: neighbour.id }
             : { kind: 'heading' }
         }
         break
+      }
       case 'forbidden':
         updateDialog({ pending: false, alert: { kind: 'ended' } })
         break
@@ -310,21 +329,25 @@ export function BookingsPage() {
         <div className={styles.titleRow}>
           <h1 className={styles.title}>Meeting room</h1>
           {firstFreeSlot && (
-            <button type="button" data-variant="primary" onClick={() => book(firstFreeSlot)}>
+            <button
+              type="button"
+              data-variant="primary"
+              onClick={(event) => book(firstFreeSlot, event.currentTarget)}
+            >
               New booking
             </button>
           )}
         </div>
         <DayNavigator date={date} today={today} onDateChange={changeDate} />
+        {notice && (
+          <div ref={noticeRef} className={styles.notice}>
+            <p role="alert">{notice.message}</p>
+            <button type="button" onClick={dismissNotice}>
+              Dismiss
+            </button>
+          </div>
+        )}
       </header>
-      {notice && (
-        <div className={styles.notice}>
-          <p role="alert">{notice.message}</p>
-          <button type="button" onClick={dismissNotice}>
-            Dismiss
-          </button>
-        </div>
-      )}
       <main className={styles.layout}>
         <Agenda
           date={date}
@@ -347,6 +370,7 @@ export function BookingsPage() {
             panelView.session === savingSession
           }
           focusRequest={focusRequest}
+          messages={{ notice, announcement }}
           onDraftChange={(draft) =>
             setPanel((current) =>
               current.mode === 'create' || current.mode === 'edit'
@@ -371,12 +395,13 @@ export function BookingsPage() {
           now={now}
           pending={deleting.pending}
           alert={deleting.alert}
+          messages={{ notice, announcement }}
           onConfirm={() => void confirmDelete()}
           onClose={closeDelete}
         />
       )}
       <p role="status" className="visually-hidden">
-        {announcement}
+        <span key={announcement.id}>{announcement.text}</span>
       </p>
     </div>
   )
@@ -384,8 +409,7 @@ export function BookingsPage() {
 
 /** Names a booking in a message that may show after the user moved to another day. */
 function describe(date: DateKey, { start, end, title }: TimeRange & { title?: string }): string {
-  const day = shortDate.format(parseDateKey(date))
-  return `${title?.trim() || 'Untitled'}, ${day}, ${formatTimeRange(start, end)}`
+  return `${title?.trim() || 'Untitled'}, ${formatShortDate(date)}, ${formatTimeRange(start, end)}`
 }
 
 function saveFailureReason(result: Exclude<SaveResult, { kind: 'saved' }>): string {

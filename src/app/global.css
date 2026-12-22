@@ -27,8 +27,8 @@
   --control-height: 2.5rem;
 }
 
-/* Same breakpoint as the two-pane layout: touch-sized controls below it. */
-@media (max-width: 899px) {
+/* Touch-sized controls below the two-pane breakpoint, and on wide touch screens (tablets). */
+@media (max-width: 899px), (pointer: coarse) {
   :root {
     --control-height: 2.75rem;
   }

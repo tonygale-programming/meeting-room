@@ -19,13 +19,13 @@ Each step ends with a brief overview, then a pause for the user's review and com
 | 4   | Booking panel (aside/dialog hosts, `useMediaQuery` + `matchMedia` stub), form, validation, server errors, 409                                          | Done     |
 | 5   | Delete with confirmation (ongoing = delete only, ended = read-only)                                                                                    | Done     |
 | 6   | Integration tests (RTL + MSW): list states, create, 409 keeps input and refreshes, edit self-overlap, permissions, and the cases from the UI decisions | Done     |
-| 7   | Responsive and a11y pass: labels, aria-describedby, aria-live, focus, keyboard                                                                         | **Next** |
-| 7.5 | Demo controls, only with `?demo=true` (see Step 7.5 scope)                                                                                             | To do    |
+| 7   | Responsive and a11y pass: labels, aria-describedby, aria-live, focus, keyboard                                                                         | Done     |
+| 7.5 | Demo controls, only with `?demo=true` (see Step 7.5 scope)                                                                                             | **Next** |
 | 8   | README and deploy                                                                                                                                      | To do    |
 
 ## UI decisions (agreed in step 2.5)
 
-**Layout:** two panes on desktop (≥ 900px): the agenda, and a sticky form panel (`<aside>`, ~360px). On mobile the same `BookingForm` opens in a full-screen `<dialog>`. `useMediaQuery('(min-width: 900px)')` (`useSyncExternalStore`) picks the host; the CSS grid uses the same breakpoint. Light theme only, with colours as CSS custom properties (system font, greys + one indigo accent, 1px borders, 8px radius, ≥ 44px touch targets).
+**Layout:** two panes on desktop (≥ 900px): the agenda, and a sticky form panel (`<aside>`, ~360px). On mobile the same `BookingForm` opens in a full-screen `<dialog>`, with the selected date under its heading. `useMediaQuery('(min-width: 900px)')` (`useSyncExternalStore`) picks the host; the CSS grid uses the same breakpoint. Light theme only, with colours as CSS custom properties (system font, greys + one indigo accent, 1px borders, 8px radius, ≥ 44px touch targets).
 
 **Panel state** (discriminated union):
 
@@ -129,7 +129,7 @@ Each step ends with a brief overview, then a pause for the user's review and com
   - "Saving…" belongs to the form session that sent the save (`savingSession`), so a closed form's save never blocks the next form, and one save finishing doesn't clear another's pending state;
   - an edited booking's own (possibly off-grid) start and end are offered again; changing the start keeps an off-grid duration (13:10–14:00 moved to 14:15 ends at 15:05);
   - "Today" while on today keeps the form open.
-- **Not checked in a real browser yet:** Escape inside an open native select. (The dialogs, the two-pane layout and crossing the breakpoint were checked in Chrome in step 5.)
+- **Not checked in a real browser yet:** Escape inside an open native select (headless Chrome doesn't open the native popup, see step 7). (The dialogs, the two-pane layout and crossing the breakpoint were checked in Chrome in step 5.)
 
 ## Step 5 notes
 
@@ -151,10 +151,6 @@ Each step ends with a brief overview, then a pause for the user's review and com
   - long unbroken titles wrap in the delete dialog, the 409 alert and the overlap field error.
 - An edit sends only what the user changed since the form opened (`changedFields` in `panel.ts`). Before, saving a title also sent the old time and undid a move made in another tab. Start and end are sent together if either changed, so two edits can't combine into a range nobody chose. If both tabs change the same field, the last save wins. Checked in two Chrome tabs.
   - The form checks only what it will send: while the time is untouched, its rules are skipped, so a title can be saved even if another client moved the booking and the old time was taken or has passed. The old time keeps its "(unavailable)" label, without an error. The permission check (on the list's copy) and the server's validation still apply.
-- For step 7:
-  - closing the delete dialog early, then the delete succeeding, drops focus to `<body>` (the row's Delete button disappears);
-  - the page-level alert is at the top of the page, so on mobile it can be scrolled out of view, or hidden behind another open form until that closes.
-  - focus return uses `document.activeElement` at open time. Safari doesn't focus a button on click, so focus would return to `<body>` (the form's trigger has the same issue).
 
 ## Step 6 notes
 
@@ -169,6 +165,27 @@ Each step ends with a brief overview, then a pause for the user's review and com
 - Each behaviour was broken on purpose in a scratch copy, and the tests failed every time.
 - jsdom can't check layout, Escape on native dialogs or real focus order: that stays with step 7.
 
+## Step 7 notes
+
+An audit in headless Chrome (axe-core, layout from 320 to 1280 px, keyboard flows, 200% text) came first. axe found nothing, before or after. Each problem below was reproduced, then fixed:
+
+- **Focus after an early-closed delete:** if focus is on the deleted row, or in the panel that has that booking open (also when locked), it moves on like after a normal delete. Focus anywhere else is left alone.
+- **Page-level alert:** it is now in the page header, and the page scrolls to it once when it arrives. The header isn't sticky while it shows.
+- **Messages behind a dialog:** an open dialog hides the page from screen readers, so `Dialog` repeats the failures and announcements that arrive while it is open (mobile form and delete dialog). Older ones are not repeated.
+- **Focus return in Safari:** the trigger comes from the click event, not from `document.activeElement`.
+- **Repeated messages:** saving the same booking twice gives the same text, which wasn't announced again. Each announcement is now a new element.
+- **Sticky mobile header:**
+  - it hid focused controls when tabbing backwards: `scroll-padding-top` prevents that;
+  - it no longer sticks on short screens (landscape phones), on screens under 360 px, or with enlarged text (limits in `em`).
+- **200% text at 375 px:** the date controls wrap instead of widening the page.
+- **Tablets:** 44 px controls on touch screens wider than the breakpoint too (`pointer: coarse`).
+
+Tests: new ones in `BookingPanel.test.tsx` and `DeleteDialog.test.tsx`; each one that covers a fix fails on the code before it. The layout and the scrolling are only checked in Chrome, since jsdom has no layout.
+
+`/review-step 7` fixes: a sticky header with an alert in it could cover the whole agenda on small screens or with enlarged text (now not sticky); messages were hidden behind the delete dialog, and successes behind the mobile form; focus was lost when a locked panel closed. Checked in Chrome with a 100-character title at 320×256, 320×568, 375×667 (also with 200% text), 667×375, 899×700 and 1280×800: the agenda stays usable, and every focused control is visible in both tab directions.
+
+**Not checked:** real Safari (its click behaviour was simulated in Chrome and jsdom), Firefox, screen readers, and Escape inside an open native select.
+
 ## Production build
 
 - The mock API and the edit flow work in Chrome with `npm run preview` (checked in step 5). Repeat a quick check on the deployed demo (step 8).
@@ -178,7 +195,6 @@ Each step ends with a brief overview, then a pause for the user's review and com
 - Title length counts UTF-16 code units, so emoji count as 2.
 - `VITE_API_BASE_URL`: a trailing slash gives `//api`, and a value without a scheme becomes a same-origin path.
 - Error codes are defined twice (`ErrorCode` in handlers, `ApiErrorCode` in http) and can drift apart.
-- README note: a booking created to start "now" is ongoing at once, so it can't be edited (403).
 - `unexpectedResponseError(status)` has a parameter that is almost never passed.
 
 ## Hiring team answers (2026-12-22)

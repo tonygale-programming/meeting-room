@@ -214,6 +214,65 @@ describe('deleting a booking', () => {
     expect(await screen.findByText('Booking deleted, 12:00–13:00.')).toBeInTheDocument()
   })
 
+  describe('when the dialog was closed before the delete succeeds', () => {
+    async function closeWhileDeleting() {
+      const request = gate()
+      server.use(http.delete('*/api/bookings/:id', () => request.opened, { once: true }))
+      const rendered = await openDelete('Planning, 14:00–15:00')
+      const { user, dialog } = rendered
+      await user.click(within(dialog).getByRole('button', { name: 'Delete' }))
+      await user.click(within(dialog).getByRole('button', { name: 'Close' }))
+      expect(screen.getByRole('button', { name: 'Delete Planning, 14:00–15:00' })).toHaveFocus()
+      const finish = async () => {
+        request.open()
+        expect(await screen.findByText('Booking deleted, 14:00–15:00.')).toBeInTheDocument()
+        await waitFor(() => expect(within(agenda()).queryByText('Planning')).toBeNull())
+      }
+      return { ...rendered, finish }
+    }
+
+    it('moves focus on from the row that disappears', async () => {
+      const { finish } = await closeWhileDeleting()
+
+      await finish()
+
+      expect(rowOf('Retro')).toHaveFocus()
+    })
+
+    it('moves focus on from the form that closes with the booking', async () => {
+      const { user, finish } = await closeWhileDeleting()
+      await user.click(screen.getByRole('button', { name: 'Edit Planning, 14:00–15:00' }))
+      expect(screen.getByLabelText('Start')).toHaveFocus()
+
+      await finish()
+
+      expect(screen.getByRole('complementary', { name: 'Book the room' })).toBeInTheDocument()
+      expect(rowOf('Retro')).toHaveFocus()
+    })
+
+    it('moves focus on from the panel that locked because the booking started', async () => {
+      setFakeNow(new Date(2026, 2, 10, 13, 59, 30))
+      const { user, finish } = await closeWhileDeleting()
+      await user.click(screen.getByRole('button', { name: 'Edit Planning, 14:00–15:00' }))
+      await act(() => vi.advanceTimersByTimeAsync(30_000)) // 14:00
+      const locked = screen.getByRole('complementary', { name: "Booking can't be edited" })
+      expect(within(locked).getByRole('button', { name: 'Close' })).toHaveFocus()
+
+      await finish()
+
+      expect(rowOf('Retro')).toHaveFocus()
+    })
+
+    it('leaves focus alone when it is somewhere else', async () => {
+      const { user, finish } = await closeWhileDeleting()
+      await user.click(screen.getByLabelText('Date'))
+
+      await finish()
+
+      expect(screen.getByLabelText('Date')).toHaveFocus()
+    })
+  })
+
   it('shows a server error without waiting for the list to refresh', async () => {
     const { user, dialog } = await openDelete('Planning, 14:00–15:00')
     const refresh = gate()
@@ -250,6 +309,36 @@ describe('deleting a booking', () => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     },
   )
+})
+
+it('shows a save that fails while the delete dialog covers the page', async () => {
+  const save = gate()
+  server.use(
+    http.patch('*/api/bookings/:id', async () => {
+      await save.opened
+      return HttpResponse.json(
+        { error: { code: 'INTERNAL', message: 'Server error.' } },
+        { status: 500 },
+      )
+    }),
+  )
+  const { user } = renderWithProviders(<BookingsPage />)
+  await user.click(await screen.findByRole('button', { name: 'Edit Planning, 14:00–15:00' }))
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+  await user.click(screen.getByRole('button', { name: 'Close' }))
+  await user.click(screen.getByRole('button', { name: 'Delete Retro, 16:00–17:00' }))
+  const dialog = screen.getByRole('dialog', { name: 'Delete booking?' })
+
+  save.open()
+
+  const message = "Couldn't save Planning, Tue 10 Mar, 14:00–15:00. Server error."
+  expect(await within(dialog).findByRole('alert')).toHaveTextContent(message)
+
+  // The page keeps it until dismissed, so the next dialog doesn't repeat it.
+  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+  expect(screen.getByRole('alert')).toHaveTextContent(message)
+  await user.click(screen.getByRole('button', { name: 'Delete Retro, 16:00–17:00' }))
+  expect(within(screen.getByRole('dialog')).queryByRole('alert')).not.toBeInTheDocument()
 })
 
 describe('deleting a booking while its edit is still saving', () => {

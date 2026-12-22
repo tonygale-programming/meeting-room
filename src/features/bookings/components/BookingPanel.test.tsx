@@ -1,6 +1,6 @@
-import { act, screen, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { Booking } from '../../../domain/types'
 import { server, testDemoState, testStore } from '../../../mocks/node'
 import { renderWithProviders, setFakeNow } from '../../../test/render'
@@ -352,6 +352,22 @@ describe('creating a booking', () => {
     expect(screen.getByRole('button', { name: 'Book 11:00–14:00' })).toHaveFocus()
   })
 
+  it('returns focus to the trigger in Safari, which does not focus a clicked button', async () => {
+    // Without the default action of mousedown, a click doesn't move focus.
+    const keepFocus = (event: Event) => event.preventDefault()
+    document.addEventListener('mousedown', keepFocus)
+    onTestFinished(() => document.removeEventListener('mousedown', keepFocus))
+    const { user, form } = await openBooking('11:00–14:00')
+
+    await user.click(within(form).getByRole('button', { name: 'Cancel' }))
+    expect(screen.getByRole('button', { name: 'Book 11:00–14:00' })).toHaveFocus()
+
+    const deleteButton = screen.getByRole('button', { name: 'Delete Planning, 14:00–15:00' })
+    await user.click(deleteButton)
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
+    expect(deleteButton).toHaveFocus()
+  })
+
   it('cancels with Escape', async () => {
     const { user } = await openBooking('11:00–14:00')
 
@@ -432,6 +448,19 @@ describe('editing a booking', () => {
     await user.click(within(form).getByRole('button', { name: 'Save changes' }))
     expect(await screen.findByText('Booking updated, 14:00–15:30.')).toBeInTheDocument()
     expect(testStore.get(PLANNING.id)).toEqual({ ...PLANNING, end: '15:30', title: 'Roadmap' })
+  })
+
+  it('announces a second save with the same message', async () => {
+    const { user, form } = await openEdit()
+    await user.click(within(form).getByRole('button', { name: 'Save changes' }))
+    const first = await screen.findByText('Booking updated, 14:00–15:00.')
+
+    await user.click(screen.getByRole('button', { name: 'Edit Planning, 14:00–15:00' }))
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    // Screen readers announce added content, so the same text must be a new element.
+    await waitFor(() => expect(first).not.toBeInTheDocument())
+    expect(screen.getByText('Booking updated, 14:00–15:00.')).toBeInTheDocument()
   })
 
   it('keeps a time that another tab changed when only the title was edited', async () => {
@@ -598,10 +627,65 @@ describe('mobile layout', () => {
     await user.click(newBooking)
     const dialog = screen.getByRole('dialog', { name: 'New booking' })
     expect(within(dialog).getByLabelText('Start')).toHaveValue('11:00')
+    // The dialog covers the agenda, so it names the day itself.
+    expect(within(dialog).getByText('Tuesday, 10 March 2026')).toBeInTheDocument()
+    expect(dialog).toHaveAccessibleDescription('Tuesday, 10 March 2026')
 
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(newBooking).toHaveFocus()
+  })
+
+  it('shows a failure from a closed form inside the form that covers the page', async () => {
+    setViewportWidth(375)
+    const save = gate()
+    server.use(
+      http.post('*/api/bookings', async () => {
+        await save.opened
+        return HttpResponse.json(
+          { error: { code: 'INTERNAL', message: 'Server error.' } },
+          { status: 500 },
+        )
+      }),
+    )
+    const { user } = renderWithProviders(<BookingsPage />)
+    await user.click(await screen.findByRole('button', { name: 'Book 11:00–14:00' }))
+    await user.click(screen.getByRole('button', { name: 'Create booking' }))
+    await user.click(screen.getByRole('button', { name: 'Close' }))
+    await user.click(screen.getByRole('button', { name: 'Book 15:00–18:00' }))
+    const dialog = screen.getByRole('dialog', { name: 'New booking' })
+
+    save.open()
+
+    const message = "Couldn't save Untitled, Tue 10 Mar, 11:00–12:00. Server error."
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(message)
+
+    // Back on the page, it stays until dismissed.
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(screen.getByRole('alert')).toHaveTextContent(message)
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('announces a save that finishes while another form covers the page', async () => {
+    setViewportWidth(375)
+    const save = gate()
+    server.use(http.post('*/api/bookings', () => save.opened, { once: true }))
+    const { user } = renderWithProviders(<BookingsPage />)
+    await user.click(await screen.findByRole('button', { name: 'Book 11:00–14:00' }))
+    await user.click(screen.getByRole('button', { name: 'Create booking' }))
+    await user.click(screen.getByRole('button', { name: 'Close' }))
+    await user.click(screen.getByRole('button', { name: 'Book 15:00–18:00' }))
+    const status = within(screen.getByRole('dialog')).getByRole('status')
+    expect(status).toBeEmptyDOMElement()
+
+    save.open()
+
+    await waitFor(() => expect(status).toHaveTextContent('Booking created, 11:00–12:00.'))
+    // Announced once: the next dialog doesn't repeat it.
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    await user.click(screen.getByRole('button', { name: 'Book 15:00–18:00' }))
+    expect(within(screen.getByRole('dialog')).getByRole('status')).toBeEmptyDOMElement()
   })
 
   it('keeps the draft when the viewport crosses the breakpoint', async () => {

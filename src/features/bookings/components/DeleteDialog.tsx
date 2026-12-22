@@ -4,7 +4,7 @@ import { formatTimeRange } from '../../../domain/time'
 import type { Booking } from '../../../domain/types'
 import { DELETE_ENDED_MESSAGE } from '../panel'
 import styles from './DeleteDialog.module.css'
-import { Dialog } from './Dialog'
+import { Dialog, type PageMessages } from './Dialog'
 
 /** A server answer the dialog shows. `ended` is a 403: the booking ended before the delete. */
 export type DeleteAlert = { kind: 'ended' } | { kind: 'error'; message: string }
@@ -15,6 +15,7 @@ type DeleteDialogProps = {
   now: Date
   pending: boolean
   alert?: DeleteAlert
+  messages: PageMessages
   onConfirm: () => void
   onClose: () => void
 }
@@ -25,6 +26,7 @@ export function DeleteDialog({
   now,
   pending,
   alert,
+  messages,
   onConfirm,
   onClose,
 }: DeleteDialogProps) {
@@ -47,6 +49,7 @@ export function DeleteDialog({
       labelledBy={headingId}
       describedBy={descriptionId}
       className={styles.dialog}
+      messages={messages}
       onClose={onClose}
     >
       <h2 id={headingId} className={styles.heading}>

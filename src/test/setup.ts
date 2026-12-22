@@ -17,6 +17,9 @@ if (typeof HTMLDialogElement.prototype.showModal !== 'function') {
   }
 }
 
+// jsdom has no layout, so there is nothing to scroll.
+Element.prototype.scrollIntoView ??= () => {}
+
 // Any request without a handler is a bug in the test or the code.
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 

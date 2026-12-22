@@ -9,20 +9,25 @@
   font-weight: 600;
 }
 
-/* "Today" wraps below the stepper only on very narrow screens (< 360px). */
+/* "Today" wraps below the stepper only on narrow screens (< 375px). */
 .controls {
   display: flex;
   flex-wrap: wrap;
+  max-width: 100%;
   gap: var(--space-2);
 }
 
 .stepper {
   display: flex;
+  /* Only when the text is enlarged. */
+  flex-wrap: wrap;
   gap: var(--space-2);
+  max-width: 100%;
 }
 
 .stepper input {
   width: 9.5rem;
+  max-width: 100%;
 }
 
 .step {

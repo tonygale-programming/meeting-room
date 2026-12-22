@@ -71,6 +71,7 @@ src/
   features/bookings/
     agenda.ts          getAgendaItems: bookings + free slots in time order (pure)
     panel.ts           panel state types, drafts, changedFields (pure)
+    formatDate.ts      long and short date labels
     hooks/             TanStack Query hooks, useNow
     components/        feature components + co-located *.module.css
   app/                 composition root: main.tsx, App.tsx, queryClient.ts, global.css
@@ -162,7 +163,7 @@ Permissions (`getBookingPermissions(booking, now)`, the only place this policy l
   - Every range the pickers allow lies inside one free slot. Today, a gap starts at its own start (09:00 or a booking end, possibly off-grid) if that hasn't passed, otherwise at now rounded up to the step.
   - Off-grid bookings must never create gaps the pickers can't express, or hide time the pickers allow.
 - An edit sends only the fields the user changed since the form opened (start and end together), so it can't undo another client's change to the rest. The form skips the time rules while the time is untouched; permissions and the server's validation still apply.
-- A save or delete that fails after its form or dialog was closed shows a page-level alert. No failure is silent.
+- A save or delete that fails after its form or dialog was closed shows a page-level alert. A modal dialog hides the page, so `Dialog` repeats page messages that arrive while it is open. No failure is silent.
 - 409: show an inline alert, invalidate `['bookings', date]`, keep every field value, and highlight the conflicting booking.
 - 404 on edit: tell the user the booking no longer exists, then refetch. 404 on delete: treat it as success, then refetch.
 - While a mutation is pending, the submit button is disabled (`aria-disabled`, so it keeps focus; the handler ignores clicks) and its label shows progress (no double submits).

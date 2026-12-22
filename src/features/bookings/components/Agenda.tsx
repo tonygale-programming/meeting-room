@@ -1,5 +1,5 @@
 import { useId, type Ref } from 'react'
-import { formatTimeRange, getDayStatus, parseDateKey } from '../../../domain/time'
+import { formatTimeRange, getDayStatus } from '../../../domain/time'
 import type {
   Booking,
   BookingPermissions,
@@ -8,6 +8,7 @@ import type {
   TimeRange,
 } from '../../../domain/types'
 import { getAgendaItems, isWithin, type AgendaSelection } from '../agenda'
+import { formatLongDate } from '../formatDate'
 import { useBookings } from '../hooks/useBookings'
 import styles from './Agenda.module.css'
 import { cx } from './classNames'
@@ -19,17 +20,11 @@ type AgendaProps = {
   selection?: AgendaSelection
   /** The booking a 409 reported, marked "Just booked". */
   conflictId?: string
-  onBook: (slot: TimeRange) => void
-  onEdit: (booking: Booking) => void
-  onDelete: (booking: Booking) => void
+  /** `trigger` is the clicked button, which gets focus back later. */
+  onBook: (slot: TimeRange, trigger: HTMLElement) => void
+  onEdit: (booking: Booking, trigger: HTMLElement) => void
+  onDelete: (booking: Booking, trigger: HTMLElement) => void
 }
-
-const longDate = new Intl.DateTimeFormat('en-GB', {
-  weekday: 'long',
-  day: 'numeric',
-  month: 'long',
-  year: 'numeric',
-})
 
 /** The bookings and free slots of one day, with loading, error and empty states. */
 export function Agenda({ date, now, headingRef, ...listProps }: AgendaProps) {
@@ -52,7 +47,7 @@ export function Agenda({ date, now, headingRef, ...listProps }: AgendaProps) {
           className={styles.heading}
           aria-live="polite"
         >
-          {longDate.format(parseDateKey(date))}
+          {formatLongDate(date)}
         </h2>
         {day === 'today' && <span className={styles.dayTag}>Today</span>}
         {/* Background refetches are not announced: the list stays usable while it runs. */}
@@ -155,14 +150,12 @@ const STATUS_DISPLAY: Record<BookingStatus, { label: string; className?: string 
   ended: { label: 'Ended', className: styles.ended },
 }
 
-type BookingRowProps = {
+type BookingRowProps = Pick<AgendaProps, 'onEdit' | 'onDelete'> & {
   booking: Booking
   status: BookingStatus
   permissions: BookingPermissions
   editing: boolean
   conflict: boolean
-  onEdit: (booking: Booking) => void
-  onDelete: (booking: Booking) => void
 }
 
 function BookingRow({
@@ -198,12 +191,20 @@ function BookingRow({
         {editing && <span className={styles.badge}>Editing</span>}
         {display && <span className={styles.badge}>{display.label}</span>}
         {permissions.canEdit && (
-          <button type="button" aria-label={`Edit ${name}`} onClick={() => onEdit(booking)}>
+          <button
+            type="button"
+            aria-label={`Edit ${name}`}
+            onClick={(event) => onEdit(booking, event.currentTarget)}
+          >
             Edit
           </button>
         )}
         {permissions.canDelete && (
-          <button type="button" aria-label={`Delete ${name}`} onClick={() => onDelete(booking)}>
+          <button
+            type="button"
+            aria-label={`Delete ${name}`}
+            onClick={(event) => onDelete(booking, event.currentTarget)}
+          >
             Delete
           </button>
         )}
@@ -212,10 +213,9 @@ function BookingRow({
   )
 }
 
-type FreeSlotRowProps = {
+type FreeSlotRowProps = Pick<AgendaProps, 'onBook'> & {
   slot: TimeRange
   selected: boolean
-  onBook: (slot: TimeRange) => void
 }
 
 function FreeSlotRow({ slot, selected, onBook }: FreeSlotRowProps) {
@@ -228,7 +228,7 @@ function FreeSlotRow({ slot, selected, onBook }: FreeSlotRowProps) {
         <button
           type="button"
           aria-label={`Book ${formatTimeRange(slot.start, slot.end)}`}
-          onClick={() => onBook(slot)}
+          onClick={(event) => onBook(slot, event.currentTarget)}
         >
           Book
         </button>
