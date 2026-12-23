@@ -22,7 +22,7 @@ Each step ends with a brief overview, then a pause for the user's review and com
 | 7   | Responsive and a11y pass: labels, aria-describedby, aria-live, focus, keyboard                                                                         | Done     |
 | 7.5 | Demo controls, only with `?demo=true` (see Step 7.5 scope)                                                                                             | Done     |
 | 7.6 | Visual redesign after the user's Figma mockup (see Step 7.6 notes)                                                                                     | Done     |
-| 8   | README and deploy                                                                                                                                      | **Next** |
+| 8   | README (written, demo URLs left) and deploy                                                                                                            | **Next** |
 
 ## UI decisions (agreed in step 2.5)
 
@@ -233,9 +233,13 @@ Findings 2–6 of the full review at `ac0c710` are fixed, each with a regression
 - free slots end at 18:00 even if another client has booked after working hours;
 - the idle panel suggests picking a slot only once the bookings have loaded.
 
-Finding 1 (undoing an edit whose response was lost) is a known limitation. `README.md` has only a title and that section so far: step 8 writes the rest.
+Finding 1 (undoing an edit whose response was lost) is a known limitation. It is in the README under "Known limitations".
 
 Not fixed: focus is still lost if a focused button goes away for good as time passes (the last free slot of the day, or "Edit" when the booking starts).
+
+## Step 8 notes
+
+The README is written against the assignment PDF. Still open: the deploy, the two demo URLs (the TODOs at its top), the chat export to `docs/ai-chat.md` (the README already links to it), and a check of the live demo in a fresh browser profile.
 
 ## Production build
 
