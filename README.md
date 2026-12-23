@@ -2,9 +2,9 @@
 
 A UI for booking one meeting room within a working day (09:00–18:00).
 
-- **App:** TODO: demo URL
-- **App with demo controls:** TODO: demo URL with `?demo=true`
-- **AI chat:** [docs/ai-chat.md](docs/ai-chat.md)
+- **App:** https://meeting-room-delta-cyan.vercel.app/
+- **App with demo controls:** https://meeting-room-delta-cyan.vercel.app/?demo=true
+- **AI chat:** provided separately
 - **Time spent:** approximately 6 hours
 
 ## Run

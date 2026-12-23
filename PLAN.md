@@ -9,20 +9,20 @@ Budget: ~5 h in total. If we fall behind, cut in this order: the demo toggle UI,
 
 Each step ends with a brief overview, then a pause for the user's review and commit.
 
-| #   | Step                                                                                                                                                   | Status   |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
-| 0   | Scaffold (Vite, strict TS, oxlint, Prettier, Vitest, MSW init) + CLAUDE.md                                                                             | Done     |
-| 1   | Domain logic + unit tests                                                                                                                              | Done     |
-| 2   | API layer + MSW mock server (stores, handlers, seed, demo state) + review fixes                                                                        | Done     |
-| 2.5 | UI design discussion with the user (no code)                                                                                                           | Done     |
-| 3   | Date navigation + agenda list with loading/empty/error states                                                                                          | Done     |
-| 4   | Booking panel (aside/dialog hosts, `useMediaQuery` + `matchMedia` stub), form, validation, server errors, 409                                          | Done     |
-| 5   | Delete with confirmation (ongoing = delete only, ended = read-only)                                                                                    | Done     |
-| 6   | Integration tests (RTL + MSW): list states, create, 409 keeps input and refreshes, edit self-overlap, permissions, and the cases from the UI decisions | Done     |
-| 7   | Responsive and a11y pass: labels, aria-describedby, aria-live, focus, keyboard                                                                         | Done     |
-| 7.5 | Demo controls, only with `?demo=true` (see Step 7.5 scope)                                                                                             | Done     |
-| 7.6 | Visual redesign after the user's Figma mockup (see Step 7.6 notes)                                                                                     | Done     |
-| 8   | README (written, demo URLs left) and deploy                                                                                                            | **Next** |
+| #   | Step                                                                                                                                                   | Status |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------ |
+| 0   | Scaffold (Vite, strict TS, oxlint, Prettier, Vitest, MSW init) + CLAUDE.md                                                                             | Done   |
+| 1   | Domain logic + unit tests                                                                                                                              | Done   |
+| 2   | API layer + MSW mock server (stores, handlers, seed, demo state) + review fixes                                                                        | Done   |
+| 2.5 | UI design discussion with the user (no code)                                                                                                           | Done   |
+| 3   | Date navigation + agenda list with loading/empty/error states                                                                                          | Done   |
+| 4   | Booking panel (aside/dialog hosts, `useMediaQuery` + `matchMedia` stub), form, validation, server errors, 409                                          | Done   |
+| 5   | Delete with confirmation (ongoing = delete only, ended = read-only)                                                                                    | Done   |
+| 6   | Integration tests (RTL + MSW): list states, create, 409 keeps input and refreshes, edit self-overlap, permissions, and the cases from the UI decisions | Done   |
+| 7   | Responsive and a11y pass: labels, aria-describedby, aria-live, focus, keyboard                                                                         | Done   |
+| 7.5 | Demo controls, only with `?demo=true` (see Step 7.5 scope)                                                                                             | Done   |
+| 7.6 | Visual redesign after the user's Figma mockup (see Step 7.6 notes)                                                                                     | Done   |
+| 8   | README and deploy                                                                                                                                      | Done   |
 
 ## UI decisions (agreed in step 2.5)
 
@@ -239,11 +239,14 @@ Not fixed: focus is still lost if a focused button goes away for good as time pa
 
 ## Step 8 notes
 
-The README is written against the assignment PDF. Still open: the deploy, the two demo URLs (the TODOs at its top), the chat export to `docs/ai-chat.md` (the README already links to it), and a check of the live demo in a fresh browser profile.
+- The README is written against the assignment PDF.
+- Deployed on Vercel: https://meeting-room-delta-cyan.vercel.app/ (demo controls: https://meeting-room-delta-cyan.vercel.app/?demo=true).
+- The live demo was checked in headless Chrome with a fresh profile: the mock API starts, the demo controls appear only with `?demo=true`, and the README's 409 steps work (title and time kept, list refreshed, "Just booked" shown). Booking another time then saves, and the booking is still there after a reload. No console errors.
+- The user sends the AI chat to the hiring team directly, so it is not in the repo. The README says it is provided separately.
 
 ## Production build
 
-- The mock API and the edit flow work in Chrome with `npm run preview` (checked in step 5). Repeat a quick check on the deployed demo (step 8).
+- The mock API and the edit flow work in Chrome with `npm run preview` (checked in step 5). The deployed demo is covered in the Step 8 notes.
 
 ## Deferred (minor findings from the step 2 review)
 
