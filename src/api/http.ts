@@ -24,11 +24,15 @@ const CODE_BY_STATUS: Partial<Record<number, ApiErrorCode>> = {
   409: 'CONFLICT',
 }
 
+/**
+ * Used when the error body isn't ours (e.g. a proxy's or static host's page), for any request.
+ * So a 403 or 404 here can't claim that it is about a booking.
+ */
 const DEFAULT_MESSAGES: Record<ApiErrorCode, string> = {
   VALIDATION: 'Some booking details are invalid.',
   CONFLICT: 'This time has just been booked by someone else.',
-  NOT_FOUND: 'This booking no longer exists.',
-  FORBIDDEN: "This booking can't be changed anymore.",
+  NOT_FOUND: "The booking service isn't available.",
+  FORBIDDEN: 'The server refused the request.',
   INTERNAL: 'Something went wrong on the server. Please try again.',
   NETWORK: "Couldn't reach the server. Check your connection and try again.",
 }

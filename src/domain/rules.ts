@@ -365,8 +365,10 @@ export function getFreeSlots({
   const slots: TimeRange[] = []
   const pushSlot = (gapStart: number, gapEnd: number) => {
     const from = firstStart(gapStart)
-    if (gapEnd - from >= MIN_DURATION_MINUTES) {
-      slots.push({ start: minutesToTime(from), end: minutesToTime(gapEnd) })
+    // Another client's booking may start after working hours; the gap before it ends at 18:00.
+    const to = Math.min(gapEnd, WORKDAY_END_MINUTES)
+    if (to - from >= MIN_DURATION_MINUTES) {
+      slots.push({ start: minutesToTime(from), end: minutesToTime(to) })
     }
   }
 

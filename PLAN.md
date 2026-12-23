@@ -223,6 +223,20 @@ A restyle after the user's Figma mockup (desktop, create state). The restyle did
 - The date format comes from the browser's locale, and Firefox keeps its own calendar icon.
 - Checked in headless Chrome: a pixel diff against the mockup (1-2px, mostly because 1x screens draw 1.5px borders as 1px); idle, create, edit, 409, delete, loading, error, past day and page alert; 320 to 1280px, 200% text, forced colours, and keyboard focus at 375 and 1280px. **Not checked:** Safari, Firefox, real phones.
 
+## Full review fixes (before step 8)
+
+Findings 2–6 of the full review at `ac0c710` are fixed, each with a regression test that failed before the fix:
+
+- a 403 or 404 without our error body no longer talks about "this booking" (e.g. a static host without the mock API's worker);
+- Retry moves focus to the day heading, since the button goes away. Free-slot rows are keyed by their end, so "Book" keeps focus when the slot's start passes;
+- the mock PATCH reads the body before the booking, so a DELETE in between can't be undone. The other handlers have no `await` between reading and writing the store;
+- free slots end at 18:00 even if another client has booked after working hours;
+- the idle panel suggests picking a slot only once the bookings have loaded.
+
+Finding 1 (undoing an edit whose response was lost) is a known limitation. `README.md` has only a title and that section so far: step 8 writes the rest.
+
+Not fixed: focus is still lost if a focused button goes away for good as time passes (the last free slot of the day, or "Edit" when the booking starts).
+
 ## Production build
 
 - The mock API and the edit flow work in Chrome with `npm run preview` (checked in step 5). Repeat a quick check on the deployed demo (step 8).

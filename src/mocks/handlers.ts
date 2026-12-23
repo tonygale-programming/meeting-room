@@ -98,6 +98,8 @@ export function createHandlers(store: BookingStore, { demo }: HandlerOptions = {
     http.patch(ITEM, ({ request, params }) =>
       safely(async () => {
         await delay()
+        const body = await readJson(request)
+        // No `await` from here to `store.save`: a DELETE in between would be undone by the save.
         const existing = store.get(String(params.id))
         if (!existing) {
           return errorResponse(404, 'NOT_FOUND', 'This booking no longer exists.')
@@ -110,7 +112,7 @@ export function createHandlers(store: BookingStore, { demo }: HandlerOptions = {
           )
         }
 
-        const changes = parseUpdateBody(await readJson(request))
+        const changes = parseUpdateBody(body)
         if (!changes) {
           return errorResponse(400, 'VALIDATION', 'Body fields must be strings.')
         }

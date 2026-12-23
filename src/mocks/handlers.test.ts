@@ -185,6 +185,20 @@ describe('PATCH /api/bookings/:id', () => {
     expect(error).toMatchObject({ status: 404, code: 'NOT_FOUND' })
   })
 
+  it('does not bring back a booking deleted while the request body is being read', async () => {
+    testStore.reset([booking('a', '11:00', '12:00')])
+    // Hooked here because MSW on Node buffers a slow body before the handler even starts.
+    vi.spyOn(Request.prototype, 'json').mockImplementationOnce(async () => {
+      testStore.remove('a')
+      return { title: 'New' }
+    })
+
+    const error = await expectApiError(updateBooking('a', { title: 'New' }))
+
+    expect(error).toMatchObject({ status: 404, code: 'NOT_FOUND' })
+    expect(testStore.list(TODAY)).toEqual([])
+  })
+
   it.each([
     ['ongoing', '09:30', '10:30', TODAY],
     ['ended', '09:00', '09:30', TODAY],

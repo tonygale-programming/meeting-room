@@ -1,4 +1,4 @@
-import { useId, type Ref } from 'react'
+import { useId, type RefObject } from 'react'
 import { formatTimeRange, getDayStatus } from '../../../domain/time'
 import type {
   Booking,
@@ -16,7 +16,7 @@ import { cx } from './classNames'
 type AgendaProps = {
   date: DateKey
   now: Date
-  headingRef: Ref<HTMLHeadingElement>
+  headingRef: RefObject<HTMLHeadingElement | null>
   selection?: AgendaSelection
   /** The booking a 409 reported, marked "Just booked". */
   conflictId?: string
@@ -33,7 +33,10 @@ export function Agenda({ date, now, headingRef, ...listProps }: AgendaProps) {
   const { data: bookings, error, isPending, isFetching, refetch } = useBookings(date)
 
   const retry = () => {
-    if (!isFetching) void refetch()
+    if (isFetching) return
+    void refetch()
+    // The Retry button goes away: at once on a first load, otherwise when the refresh succeeds.
+    headingRef.current?.focus()
   }
 
   return (
@@ -130,7 +133,8 @@ function AgendaList({
               />
             ) : (
               <FreeSlotRow
-                key={`free-${item.slot.start}`}
+                // Not the start: today's moves as time passes, and a new row would lose focus.
+                key={`free-${item.slot.end}`}
                 slot={item.slot}
                 selected={selection?.kind === 'create' && isWithin(selection.range, item.slot)}
                 onBook={onBook}

@@ -597,6 +597,16 @@ describe('invariant: the agenda and the time pickers agree', () => {
       bookings: [booking('a', '13:00', '14:40'), booking('b', '15:12', '17:16')],
       now: at(14, 36),
     },
+    {
+      // Regression: the agenda showed 17:00–19:00 as free.
+      name: "another client's booking after working hours",
+      date: TOMORROW,
+      bookings: [
+        booking('a', '09:00', '17:00', TOMORROW),
+        booking('b', '19:00', '20:00', TOMORROW),
+      ],
+      now: EARLY,
+    },
   ]
 
   it.each(scenarios)('every free slot can be picked: $name', (scenario) => {
@@ -703,6 +713,19 @@ describe('getFreeSlots', () => {
     const bookings = [booking('a', '10:00', '11:00')]
     expect(getFreeSlots({ date: TODAY, bookings, now: at(10, 30) })).toEqual([
       { start: '11:00', end: '18:00' },
+    ])
+  })
+
+  it('stays within working hours when another client has booked outside them', () => {
+    const bookings = [
+      booking('a', '07:00', '08:00', TOMORROW),
+      booking('b', '10:00', '16:00', TOMORROW),
+      booking('c', '19:00', '20:00', TOMORROW),
+      booking('d', '21:00', '22:00', TOMORROW),
+    ]
+    expect(getFreeSlots({ date: TOMORROW, bookings, now: EARLY })).toEqual([
+      { start: '09:00', end: '10:00' },
+      { start: '16:00', end: '18:00' },
     ])
   })
 

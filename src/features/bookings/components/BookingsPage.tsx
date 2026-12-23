@@ -318,11 +318,13 @@ export function BookingsPage() {
   const idleMessage =
     day === 'past'
       ? 'Past date: read-only.'
-      : bookings && !firstFreeSlot
-        ? day === 'today'
-          ? 'No free time left today.'
-          : 'No free time left on this day.'
-        : 'Pick a free slot in the agenda, or choose New booking.'
+      : !bookings
+        ? "You can book once this day's bookings have loaded."
+        : firstFreeSlot
+          ? 'Pick a free slot in the agenda, or choose New booking.'
+          : day === 'today'
+            ? 'No free time left today.'
+            : 'No free time left on this day.'
 
   return (
     <div className={styles.page}>

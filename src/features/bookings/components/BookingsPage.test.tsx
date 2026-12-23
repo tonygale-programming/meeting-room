@@ -94,6 +94,16 @@ describe('agenda', () => {
     expect(await agendaRows()).toEqual(['09:00–09:30StandupEnded', '09:45–18:00FreeBook'])
   })
 
+  it('keeps focus on "Book" when the start of its slot passes', async () => {
+    renderWithProviders(<BookingsPage />)
+    const book = await screen.findByRole('button', { name: 'Book 10:30–18:00' })
+    book.focus()
+
+    await act(() => vi.advanceTimersByTimeAsync(10 * 60_000)) // 10:30
+
+    expect(screen.getByRole('button', { name: 'Book 10:45–18:00' })).toHaveFocus()
+  })
+
   it('shows the empty state with the time still free today', async () => {
     renderWithProviders(<BookingsPage />)
 
@@ -144,12 +154,34 @@ describe('errors and recovery', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       "Couldn't load the bookings. The server is down.",
     )
+    // Nothing to pick or press yet, so the panel must not suggest it.
+    expect(screen.getByText("You can book once this day's bookings have loaded.")).toBeVisible()
+    expect(screen.queryByText(/Pick a free slot/)).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    screen.getByRole('button', { name: 'Retry' }).focus()
+    await user.keyboard('{Enter}')
 
     expect(await agendaRows()).toContain('14:00–15:00PlanningEditDelete')
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByText(/Pick a free slot/)).toBeVisible()
+    // The Retry button is gone, so focus must not fall back to the top of the page.
+    expect(dayHeading()).toHaveFocus()
   })
+
+  it.each([403, 404])(
+    'does not blame a booking when the list itself answers %i',
+    async (status) => {
+      // E.g. a static host without the mock API's service worker.
+      server.use(
+        http.get('*/api/bookings', () => new HttpResponse('<html>Oops</html>', { status })),
+      )
+      renderWithProviders(<BookingsPage />)
+
+      const alert = await screen.findByRole('alert')
+      expect(alert).toHaveTextContent("Couldn't load the bookings.")
+      expect(alert).not.toHaveTextContent('This booking')
+    },
+  )
 
   it('keeps the list when a background refresh fails, and retries', async () => {
     testStore.reset([booking(TODAY, '14:00', '15:00', 'Planning')])
@@ -172,6 +204,7 @@ describe('errors and recovery', () => {
 
     expect(await screen.findByText('Retro')).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(dayHeading()).toHaveFocus()
   })
 
   it('shows an error instead of loading forever while offline, and recovers on reconnect', async () => {
