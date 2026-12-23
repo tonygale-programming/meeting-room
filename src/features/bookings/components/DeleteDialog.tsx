@@ -57,7 +57,7 @@ export function DeleteDialog({
       </h2>
       <div id={descriptionId} className={styles.text}>
         <p>
-          <strong>{title}</strong>, {range}
+          <strong>{title}</strong>, <span className={styles.range}>{range}</span>
         </p>
         {ended ? (
           <p role="alert">{DELETE_ENDED_MESSAGE}</p>

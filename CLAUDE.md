@@ -45,6 +45,7 @@ Before reporting a step as done, run `npm run check`.
 | Forms        | Controlled form + pure `validateBooking()`           | Three fields; a form library adds nothing                                                              |
 | Controls     | Native `<input type="date">`, `<select>`, `<dialog>` | Accessible by default; no UI kit                                                                       |
 | Styles       | CSS Modules + CSS custom properties                  | No dependency; semantic class names                                                                    |
+| Fonts        | IBM Plex Sans + Mono, self-hosted woff2              | Matches the design; no package and no third-party request; Cyrillic included for titles                |
 | Tests        | Vitest + React Testing Library + MSW (node)          | Same handlers as the app; no E2E (future work)                                                         |
 | Lint/format  | oxlint (Vite template default) + Prettier            | Fast; react, hooks, jsx-a11y and vitest rules                                                          |
 
@@ -74,7 +75,7 @@ src/
     formatDate.ts      long and short date labels
     hooks/             TanStack Query hooks, useNow
     components/        feature components + co-located *.module.css
-  app/                 composition root: main.tsx, App.tsx, DemoPanel.tsx, queryClient.ts, global.css
+  app/                 composition root: main.tsx, App.tsx, DemoPanel.tsx, queryClient.ts, global.css, fonts.css + fonts/
   test/                setup.ts, render helpers
 ```
 
@@ -164,7 +165,7 @@ Permissions (`getBookingPermissions(booking, now)`, the only place this policy l
   - Off-grid bookings must never create gaps the pickers can't express, or hide time the pickers allow.
 - An edit sends only the fields the user changed since the form opened (start and end together), so it can't undo another client's change to the rest. The form skips the time rules while the time is untouched; permissions and the server's validation still apply.
 - A save or delete that fails after its form or dialog was closed shows a page-level alert. A modal dialog hides the page, so `Dialog` repeats page messages that arrive while it is open. No failure is silent.
-- 409: show an inline alert, invalidate `['bookings', date]`, keep every field value, and highlight the conflicting booking.
+- 409: show an inline alert, invalidate `['bookings', date]`, keep every field value, and highlight the conflicting booking. The alert goes away once a fresh list shows that booking no longer takes the draft's time (derived, `isConflictCurrent`).
 - 404 on edit: tell the user the booking no longer exists, then refetch. 404 on delete: treat it as success, then refetch.
 - While a mutation is pending, the submit button is disabled (`aria-disabled`, so it keeps focus; the handler ignores clicks) and its label shows progress (no double submits).
 - Every async view handles **loading, empty, error (with retry) and success**.
@@ -181,10 +182,12 @@ Permissions (`getBookingPermissions(booking, now)`, the only place this policy l
 
 ### Accessibility
 
-- Every control has a visible `<label>`. Field errors are linked with `aria-describedby`, and invalid fields get `aria-invalid`.
+- Every control has a visible `<label>`, except the date input in the day navigation, whose label is only for screen readers (the value says what it is). Field errors are linked with `aria-describedby`, and invalid fields get `aria-invalid`.
 - Async status and errors are announced via `role="status"` / `role="alert"` (aria-live).
 - The full flow works with the keyboard only; focus moves sensibly after save, cancel and delete (and back to the trigger after a dialog closes).
-- Don't convey meaning by color alone.
+- Don't convey meaning by color alone: the selected or edited row has a badge as well as the accent.
+- The accent (`#99ccff`) is too light for text, thin lines and focus rings: use it only as a fill, with black text.
+- Focused fields and booking rows are filled with the accent (in the date input, only the active part); buttons keep a black focus ring, since a filled button looks like a primary one. Fills vanish in forced colours, so an outline shows there instead.
 
 ### Testing
 

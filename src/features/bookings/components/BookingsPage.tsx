@@ -12,6 +12,7 @@ import {
   DELETE_ENDED_MESSAGE,
   draftFromBooking,
   draftFromSlot,
+  isConflictCurrent,
   UNAVAILABLE_MESSAGE,
   type FormAlert,
   type PanelState,
@@ -67,7 +68,7 @@ export function BookingsPage() {
   // Set together with the state change that renders (or removes) the target.
   const focusTargetRef = useRef<FocusTarget>(undefined)
 
-  const { data: bookings } = useBookings(date)
+  const { data: bookings, error: listError } = useBookings(date)
   const { save } = useSaveBooking()
   const { remove } = useDeleteBooking()
 
@@ -83,7 +84,7 @@ export function BookingsPage() {
   const panelView: PanelState =
     editedBooking && !getBookingPermissions(editedBooking, now).canEdit
       ? { mode: 'unavailable', reason: 'locked' }
-      : panel
+      : withoutOldConflict(panel, listError ? undefined : bookings)
 
   // Focus moves after the render that shows its target, and after a closing dialog is gone.
   useEffect(() => {
@@ -326,19 +327,18 @@ export function BookingsPage() {
   return (
     <div className={styles.page}>
       <header className={styles.header}>
-        <div className={styles.titleRow}>
-          <h1 className={styles.title}>Meeting room</h1>
-          {firstFreeSlot && (
-            <button
-              type="button"
-              data-variant="primary"
-              onClick={(event) => book(firstFreeSlot, event.currentTarget)}
-            >
-              New booking
-            </button>
-          )}
-        </div>
+        <h1 className={styles.title}>Meeting room</h1>
         <DayNavigator date={date} today={today} onDateChange={changeDate} />
+        {firstFreeSlot && (
+          <button
+            type="button"
+            data-variant="primary"
+            className={styles.newBooking}
+            onClick={(event) => book(firstFreeSlot, event.currentTarget)}
+          >
+            New booking
+          </button>
+        )}
         {notice && (
           <div ref={noticeRef} className={styles.notice}>
             <p role="alert">{notice.message}</p>
@@ -405,6 +405,18 @@ export function BookingsPage() {
       </p>
     </div>
   )
+}
+
+/** Drops a conflict alert that a fresh list shows is over. Without a fresh list, it stays. */
+function withoutOldConflict(panel: PanelState, freshBookings: Booking[] | undefined): PanelState {
+  if (panel.mode !== 'create' && panel.mode !== 'edit') return panel
+  const conflictingBooking =
+    panel.alert?.kind === 'conflict' ? panel.alert.conflictingBooking : undefined
+  return !conflictingBooking ||
+    !freshBookings ||
+    isConflictCurrent(conflictingBooking, panel.draft, freshBookings)
+    ? panel
+    : { ...panel, alert: undefined }
 }
 
 /** Names a booking in a message that may show after the user moved to another day. */

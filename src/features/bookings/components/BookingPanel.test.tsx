@@ -197,6 +197,36 @@ describe('creating a booking', () => {
     expect(await screen.findByText('Booking created, 16:00–17:00.')).toBeInTheDocument()
   })
 
+  it('removes the conflict alert once the conflicting booking is deleted', async () => {
+    testDemoState.update({ simulateConflict: true })
+    const { user, form } = await openBooking('15:00–18:00')
+    await user.type(within(form).getByLabelText(/Title/), 'Retro')
+    await user.click(within(form).getByRole('button', { name: 'Create booking' }))
+    await within(form).findByRole('alert')
+
+    await user.click(screen.getByRole('button', { name: 'Delete Another team, 15:00–16:00' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }))
+
+    await waitFor(() => expect(within(form).queryByRole('alert')).not.toBeInTheDocument())
+    expect(within(form).getByLabelText('Start')).toHaveDisplayValue('15:00')
+    expect(within(form).getByLabelText(/Title/)).toHaveValue('Retro')
+
+    await user.click(within(form).getByRole('button', { name: 'Create booking' }))
+    expect(await screen.findByText('Booking created, 15:00–16:00.')).toBeInTheDocument()
+  })
+
+  it('keeps the conflict alert if the list could not be refreshed', async () => {
+    testDemoState.update({ simulateConflict: true })
+    const { user, form } = await openBooking('15:00–18:00')
+    server.use(http.get('*/api/bookings', () => HttpResponse.error()))
+
+    await user.click(within(form).getByRole('button', { name: 'Create booking' }))
+
+    // The old list doesn't have the conflicting booking, which doesn't mean it is gone.
+    expect(await within(agenda()).findByRole('alert')).toHaveTextContent(/may be out of date/)
+    expect(await within(form).findByRole('alert')).toHaveTextContent('Someone just booked')
+  })
+
   it.each([
     {
       failure: 'a 500',

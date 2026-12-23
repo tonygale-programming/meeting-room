@@ -6,7 +6,7 @@ const RESET_MESSAGE_MS = 4000
 
 type DemoControlsProps = {
   demoState: DemoState
-  /** Replaces all bookings with the sample data and refreshes what the page shows. */
+  /** Starts the demo over: sample bookings, this switch off, no open form. */
   onReset: () => void
 }
 

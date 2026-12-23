@@ -10,7 +10,7 @@ import { createQueryClient } from './queryClient'
 const LazyDemoPanel =
   import.meta.env.VITE_API_MOCKING === 'disabled'
     ? undefined
-    : lazy<ComponentType>(() =>
+    : lazy<ComponentType<{ onReset: () => void }>>(() =>
         import('./DemoPanel').then(
           ({ DemoPanel }) => ({ default: DemoPanel }),
           (error: unknown) => {
@@ -25,12 +25,14 @@ const isDemoRequested = () => new URLSearchParams(window.location.search).get('d
 
 export function App() {
   const [queryClient] = useState(createQueryClient)
+  // A demo reset replaces every booking, so the page starts over: no open form, today's date.
+  const [demoResets, setDemoResets] = useState(0)
   return (
     <QueryClientProvider client={queryClient}>
-      <BookingsPage />
+      <BookingsPage key={demoResets} />
       {LazyDemoPanel && isDemoRequested() && (
         <Suspense fallback={null}>
-          <LazyDemoPanel />
+          <LazyDemoPanel onReset={() => setDemoResets((count) => count + 1)} />
         </Suspense>
       )}
     </QueryClientProvider>

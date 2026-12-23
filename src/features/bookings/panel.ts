@@ -1,6 +1,6 @@
 import type { UpdateBookingRequest } from '../../api/bookingsApi'
 import { MAX_DURATION_MINUTES, MIN_DURATION_MINUTES } from '../../domain/constants'
-import { getEndOptions } from '../../domain/rules'
+import { getEndOptions, rangesOverlap } from '../../domain/rules'
 import { minutesToTime, timeToMinutes } from '../../domain/time'
 import type { Booking, DateKey, TimeOfDay, TimeRange } from '../../domain/types'
 
@@ -40,6 +40,20 @@ export const UNAVAILABLE_MESSAGE = {
 }
 
 export const DELETE_ENDED_MESSAGE = "This booking has already ended, so it can't be deleted."
+
+/**
+ * False once the booking a 409 named no longer takes the draft's time: it was deleted, here or by
+ * another client, or moved away. `bookings` must be fresh, since an old list may not have it yet.
+ */
+export function isConflictCurrent(
+  conflictingBooking: Booking,
+  draft: Draft,
+  bookings: readonly Booking[],
+): boolean {
+  return bookings.some(
+    (booking) => booking.id === conflictingBooking.id && rangesOverlap(booking, draft),
+  )
+}
 
 export function draftFromSlot(slot: TimeRange, title = ''): Draft {
   const start = timeToMinutes(slot.start)

@@ -55,7 +55,9 @@ export function BookingPanel({ messages, ...contentProps }: BookingPanelProps) {
         }}
       >
         {heading}
-        <PanelContent {...contentProps} />
+        <div className={styles.card}>
+          <PanelContent {...contentProps} />
+        </div>
       </aside>
     )
   }

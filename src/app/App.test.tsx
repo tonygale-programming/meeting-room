@@ -94,6 +94,23 @@ describe('demo controls', () => {
     await waitFor(() => expect(screen.queryByText('My meeting')).not.toBeInTheDocument())
   })
 
+  it('reset the conflict switch and close the open form', async () => {
+    const user = await openApp('/?demo=true')
+    const controls = await openDemoControls(user)
+    const simulate = controls.getByRole('checkbox', { name: 'Simulate a concurrent booking' })
+    await user.click(simulate)
+    await user.click(screen.getByRole('button', { name: 'Edit My meeting, 11:00–12:00' }))
+    expect(screen.getByRole('complementary', { name: 'Edit booking' })).toBeInTheDocument()
+
+    const reset = controls.getByRole('button', { name: 'Reset demo data' })
+    await user.click(reset)
+
+    expect(simulate).not.toBeChecked()
+    expect(screen.getByRole('complementary', { name: 'Book the room' })).toBeInTheDocument()
+    expect(reset).toHaveFocus()
+    expect(await screen.findByText('Sample')).toBeInTheDocument()
+  })
+
   it('hide the reset message after a few seconds, counted from the last reset', async () => {
     const user = await openApp('/?demo=true')
     const controls = await openDemoControls(user)

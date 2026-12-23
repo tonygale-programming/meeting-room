@@ -75,8 +75,9 @@ export function BookingForm({
 
   // A selection that became unavailable (time passed, or a refetch showed it taken) is reported
   // at once; other errors wait for the first submit.
-  const selectionTaken =
-    checkTime && (!isAvailable(startOptions, draft.start) || !isAvailable(endOptions, draft.end))
+  const showsUnavailable =
+    !isAvailable(startOptions, draft.start) || !isAvailable(endOptions, draft.end)
+  const selectionTaken = checkTime && showsUnavailable
   const errorFor = (...fields: IssueField[]): string | undefined =>
     submitted || selectionTaken
       ? issues.find((issue) => fields.includes(issue.field))?.message
@@ -122,8 +123,8 @@ export function BookingForm({
       )}
 
       <fieldset className={styles.time}>
-        <legend className={styles.legend}>Time</legend>
-        <div className={styles.timeFields}>
+        <legend className="visually-hidden">Time</legend>
+        <div className={cx(styles.timeFields, showsUnavailable && styles.stacked)}>
           <div className={styles.field}>
             <label htmlFor={ids.start}>Start</label>
             <select
@@ -160,9 +161,7 @@ export function BookingForm({
       </fieldset>
 
       <div className={styles.field}>
-        <label htmlFor={ids.title}>
-          Title <span className={styles.optional}>(optional)</span>
-        </label>
+        <label htmlFor={ids.title}>Title (optional)</label>
         <input
           id={ids.title}
           ref={titleRef}
@@ -175,7 +174,10 @@ export function BookingForm({
           onChange={(event) => onDraftChange({ ...draft, title: event.target.value })}
         />
         <p id={ids.counter} className={styles.hint}>
-          {draft.title.length}/{TITLE_MAX_LENGTH} characters
+          <span className={styles.count}>
+            {draft.title.length}/{TITLE_MAX_LENGTH}
+          </span>{' '}
+          characters
         </p>
         {errors.title && <FieldError id={ids.error('title')} message={errors.title} />}
       </div>

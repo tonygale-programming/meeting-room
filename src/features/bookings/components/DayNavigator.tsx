@@ -35,51 +35,57 @@ export function DayNavigator({ date, today, onDateChange }: DayNavigatorProps) {
 
   return (
     <nav aria-label="Choose a day" className={styles.nav}>
-      <label htmlFor={inputId} className={styles.label}>
+      <label htmlFor={inputId} className="visually-hidden">
         Date
       </label>
-      <div className={styles.controls}>
-        <div className={styles.stepper}>
-          <button
-            type="button"
-            className={styles.step}
-            aria-label="Previous day"
-            title="Previous day"
-            disabled={!isSelectable(previous)}
-            onClick={() => onDateChange(previous)}
-          >
-            <span aria-hidden="true">‹</span>
-          </button>
-          <input
-            id={inputId}
-            type="date"
-            required
-            min={MIN_DATE}
-            max={MAX_DATE}
-            value={draft}
-            onChange={(event) => {
-              const value = event.target.value
-              setDraft(value)
-              if (isSelectable(value)) onDateChange(value)
-            }}
-            // Leaving an incomplete draft shows the current date again.
-            onBlur={() => setDraft(date)}
-          />
-          <button
-            type="button"
-            className={styles.step}
-            aria-label="Next day"
-            title="Next day"
-            disabled={!isSelectable(next)}
-            onClick={() => onDateChange(next)}
-          >
-            <span aria-hidden="true">›</span>
-          </button>
-        </div>
-        <button type="button" onClick={() => onDateChange(today)}>
-          Today
+      <div className={styles.stepper}>
+        <button
+          type="button"
+          className={styles.step}
+          aria-label="Previous day"
+          title="Previous day"
+          disabled={!isSelectable(previous)}
+          onClick={() => onDateChange(previous)}
+        >
+          <Chevron path="M10 4 6 8l4 4" />
+        </button>
+        <input
+          id={inputId}
+          type="date"
+          required
+          min={MIN_DATE}
+          max={MAX_DATE}
+          value={draft}
+          onChange={(event) => {
+            const value = event.target.value
+            setDraft(value)
+            if (isSelectable(value)) onDateChange(value)
+          }}
+          // Leaving an incomplete draft shows the current date again.
+          onBlur={() => setDraft(date)}
+        />
+        <button
+          type="button"
+          className={styles.step}
+          aria-label="Next day"
+          title="Next day"
+          disabled={!isSelectable(next)}
+          onClick={() => onDateChange(next)}
+        >
+          <Chevron path="m6 4 4 4-4 4" />
         </button>
       </div>
+      <button type="button" onClick={() => onDateChange(today)}>
+        Today
+      </button>
     </nav>
+  )
+}
+
+function Chevron({ path }: { path: string }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 16 16" className={styles.chevron}>
+      <path d={path} />
+    </svg>
   )
 }

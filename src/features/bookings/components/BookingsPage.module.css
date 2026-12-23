@@ -1,36 +1,38 @@
 .page {
-  max-width: 1040px;
+  max-width: calc(960px + 2 * var(--space-4));
   margin: 0 auto;
   padding: 0 var(--space-4) var(--space-6);
 }
 
+/* Mobile: the title and "New booking" on the first line, the date controls below. */
 .header {
   display: grid;
-  /* Lets the date controls wrap when the text is enlarged, instead of widening the page. */
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-3);
+  /* minmax(0) lets the date controls wrap when the text is enlarged, instead of widening the page. */
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3) var(--space-2);
   padding: var(--space-4) 0;
-  border-bottom: 1px solid var(--color-border);
   background: var(--color-bg);
 }
 
-.titleRow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
+.header > * {
+  grid-column: 1 / -1;
 }
 
-.title {
+.header > .title {
+  grid-column: 1;
   margin: 0;
   font-size: 1.5rem;
+  line-height: 1;
+}
+
+.header > .newBooking {
+  grid-area: 1 / 2;
 }
 
 .layout {
   display: grid;
-  gap: var(--space-5);
-  padding-top: var(--space-4);
+  gap: var(--space-4);
 }
 
 /* A save or delete that failed after its form or dialog was closed. */
@@ -39,11 +41,9 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2) var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--color-danger);
-  border-left-width: 4px;
+  padding: var(--inset);
+  border: var(--border-width) solid var(--color-danger);
   border-radius: var(--radius);
-  background: var(--color-danger-soft);
 }
 
 .notice p {
@@ -52,10 +52,48 @@
   overflow-wrap: anywhere;
 }
 
+/* In em, like the limits below. */
+@media (max-width: 22.4em) {
+  .header > .title {
+    font-size: 1.25rem;
+  }
+}
+
+/* Only when the text is enlarged: one column, in the tab order. */
+@media (max-width: 17em) {
+  .header > .title {
+    grid-column: 1 / -1;
+  }
+
+  .header > .newBooking {
+    grid-area: auto / 1 / auto / -1;
+    justify-self: start;
+  }
+}
+
 /* Same breakpoint as DESKTOP_MEDIA_QUERY in panel.ts: the agenda and the booking panel side by side. */
 @media (min-width: 900px) {
+  .header {
+    row-gap: var(--space-5);
+    padding: var(--space-5) 0 var(--space-6);
+  }
+
+  .header > .title {
+    grid-column: 1 / -1;
+    font-size: 2rem;
+  }
+
+  /* "New booking" ends the date row, as in the tab order. */
+  .header > nav {
+    grid-area: 2 / 1;
+  }
+
+  .header > .newBooking {
+    grid-area: 2 / 2;
+  }
+
   .layout {
-    grid-template-columns: minmax(0, 1fr) 22.5rem;
+    grid-template-columns: minmax(0, 1fr) 20rem;
     align-items: start;
   }
 }
@@ -74,6 +112,6 @@
 
   /* At least the header's height, so a focused control is never scrolled under it. */
   :root {
-    scroll-padding-top: 14rem;
+    scroll-padding-top: 12rem;
   }
 }

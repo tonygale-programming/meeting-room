@@ -1,14 +1,13 @@
 .form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
 }
 
 .alert {
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--color-danger);
-  border-left-width: 4px;
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-danger);
   border-radius: var(--radius);
-  background: var(--color-danger-soft);
 }
 
 /* Both can name another booking, whose title may be one long word. */
@@ -20,27 +19,34 @@
 .time {
   display: grid;
   gap: var(--space-2);
+  min-width: 0;
   margin: 0;
   padding: 0;
   border: none;
 }
 
-.legend {
-  margin-bottom: var(--space-2);
-  padding: 0;
-  font-weight: 600;
-}
-
-/* Side by side only where "09:30 (unavailable)" fits in each select, otherwise stacked. */
+/* Side by side, but stacked when the text is enlarged. */
 .timeFields {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
-  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  align-items: start;
+  gap: var(--space-2);
+}
+
+/* "09:30 (unavailable)" needs the full width. */
+.stacked {
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: var(--space-4);
 }
 
 .field {
   display: grid;
-  gap: var(--space-1);
+  gap: var(--space-2);
+}
+
+.field label,
+.hint {
+  line-height: 1;
 }
 
 .field select,
@@ -50,18 +56,15 @@
 
 .field [aria-invalid='true'] {
   border-color: var(--color-danger);
-  border-width: 2px;
-}
-
-.optional,
-.hint {
-  color: var(--color-text-muted);
-  font-weight: 400;
 }
 
 .hint {
   margin: 0;
-  font-size: 0.875rem;
+  color: var(--color-text-muted);
+}
+
+.count {
+  font-family: var(--font-mono);
 }
 
 .error {
@@ -74,4 +77,5 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+  margin-top: var(--space-2);
 }

@@ -49,7 +49,7 @@ export function Agenda({ date, now, headingRef, ...listProps }: AgendaProps) {
         >
           {formatLongDate(date)}
         </h2>
-        {day === 'today' && <span className={styles.dayTag}>Today</span>}
+        {day === 'today' && <span className={styles.badge}>Today</span>}
         {/* Background refetches are not announced: the list stays usable while it runs. */}
         {isFetching && bookings !== undefined && !error && (
           <span className={styles.updating}>Updating…</span>
@@ -146,7 +146,7 @@ function AgendaList({
 /** Upcoming bookings need no badge or extra style. */
 const STATUS_DISPLAY: Record<BookingStatus, { label: string; className?: string } | undefined> = {
   upcoming: undefined,
-  ongoing: { label: 'In progress', className: styles.ongoing },
+  ongoing: { label: 'In progress' },
   ended: { label: 'Ended', className: styles.ended },
 }
 
@@ -185,11 +185,13 @@ function BookingRow({
       )}
     >
       <TimeRangeText range={booking} />
-      <span className={cx(styles.title, !title && styles.untitled)}>{title ?? 'Untitled'}</span>
-      <span className={styles.meta}>
-        {conflict && <span className={styles.badge}>Just booked</span>}
+      <span className={styles.details}>
+        <span className={cx(styles.title, !title && styles.untitled)}>{title ?? 'Untitled'}</span>
+        {conflict && <span className={cx(styles.badge, styles.danger)}>Just booked</span>}
         {editing && <span className={styles.badge}>Editing</span>}
         {display && <span className={styles.badge}>{display.label}</span>}
+      </span>
+      <span className={styles.actions}>
         {permissions.canEdit && (
           <button
             type="button"
@@ -222,9 +224,11 @@ function FreeSlotRow({ slot, selected, onBook }: FreeSlotRowProps) {
   return (
     <li className={cx(styles.row, styles.free, selected && styles.selected)}>
       <TimeRangeText range={slot} />
-      <span className={styles.title}>Free</span>
-      <span className={styles.meta}>
+      <span className={styles.details}>
+        <span className={styles.title}>Free</span>
         {selected && <span className={styles.badge}>Selected</span>}
+      </span>
+      <span className={styles.actions}>
         <button
           type="button"
           aria-label={`Book ${formatTimeRange(slot.start, slot.end)}`}

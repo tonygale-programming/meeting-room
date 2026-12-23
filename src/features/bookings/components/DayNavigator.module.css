@@ -1,19 +1,7 @@
+/* "Today" wraps below the stepper only on narrow screens (< 360px). */
 .nav {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
-}
-
-.label {
-  font-weight: 600;
-}
-
-/* "Today" wraps below the stepper only on narrow screens (< 375px). */
-.controls {
-  display: flex;
-  flex-wrap: wrap;
-  max-width: 100%;
   gap: var(--space-2);
 }
 
@@ -26,13 +14,36 @@
 }
 
 .stepper input {
-  width: 9.5rem;
+  width: 9.25rem;
   max-width: 100%;
+  padding-right: calc(var(--space-3) - var(--border-width));
 }
 
 .step {
-  min-width: var(--control-height);
+  display: grid;
+  place-items: center;
+  width: var(--control-height);
   padding: 0;
-  font-size: 1.25rem;
-  line-height: 1;
+}
+
+.chevron {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Slightly narrower controls, so all of them fit on one line from 360px. */
+@media (max-width: 480px) {
+  .nav input,
+  .nav > button {
+    padding-inline: calc(var(--space-3) - var(--border-width));
+  }
+
+  .stepper input {
+    width: 9rem;
+  }
 }

@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
+import './fonts.css'
 import './global.css'
 
 /** Starts the MSW mock API unless VITE_API_MOCKING=disabled (e.g. with a real backend). */
